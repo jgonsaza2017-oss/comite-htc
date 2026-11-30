@@ -4,7 +4,7 @@
     <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="reiniciarSesionPistoleo()">REINICIAR SESIÓN</button>
   </div>
   <p class="small text-muted mb-2" id="descPistoleoDias">
-1. ELIGE <strong>LÍDER</strong> (CONSOLIDA, CRUZA Y EXPORTA) O <strong>AUDITOR 1 / 2 / 3</strong>. 2. CARGA EL EXCEL Y TOCA <strong>SUBIR Y UNIR MITADES</strong> PARA INICIAR Y SINCRONIZAR.
+    1. ELIGE <strong>LÍDER</strong> (CONSOLIDA, CRUZA Y EXPORTA) O <strong>AUDITOR 1 / 2 / 3</strong>. 2. SELECCIONA LA TIENDA, CARGA EL EXCEL Y TOCA <strong>SUBIR Y UNIR MITADES</strong>.
   </p>
   <div class="row g-2 align-items-end">
     <div class="col-12 col-md-2">
@@ -32,8 +32,42 @@
     </div>
     <div class="col-12 col-md-3">
       <label class="form-label small fw-bold mb-1">Tienda</label>
-      <input type="text" id="txtTiendaPistoleo" class="form-control form-control-sm" placeholder="Ej. LTE LA VICTORIA"
-        onblur="this.value = typeof normalizarSucursalHTC === 'function' ? normalizarSucursalHTC(this.value) : this.value.toUpperCase()">
+      <select id="txtTiendaPistoleo" class="form-select form-select-sm fw-bold" onchange="cambiarTiendaActivaPistoleo(this.value)">
+        <option value="">-- Seleccionar Tienda --</option>
+        <option value="ALTAVISTA">ALTAVISTA</option>
+        <option value="ANAPOIMA">ANAPOIMA</option>
+        <option value="ARMENIA 2">ARMENIA 2</option>
+        <option value="ATALAYAS 2">ATALAYAS 2</option>
+        <option value="BELLO">BELLO</option>
+        <option value="BUGA">BUGA</option>
+        <option value="CC ATALAYAS">CC ATALAYAS</option>
+        <option value="CC PLAZA DE LAS AMERICAS">CC PLAZA DE LAS AMERICAS</option>
+        <option value="CC TINTAL">CC TINTAL</option>
+        <option value="CENTRO MAYOR">CENTRO MAYOR</option>
+        <option value="CENTRO PORVENIR">CENTRO PORVENIR</option>
+        <option value="CIRCASIA">CIRCASIA</option>
+        <option value="DIANA TURBAY">DIANA TURBAY</option>
+        <option value="EL ENSUEÑO">EL ENSUEÑO</option>
+        <option value="GIRARDOT">GIRARDOT</option>
+        <option value="JUAN REY">JUAN REY</option>
+        <option value="LA GRAN VIA">LA GRAN VIA</option>
+        <option value="LA MESA 2">LA MESA 2</option>
+        <option value="LTE BOSA HOLANDA">LTE BOSA HOLANDA</option>
+        <option value="LTE LA VICTORIA">LTE LA VICTORIA</option>
+        <option value="LUCERO">LUCERO</option>
+        <option value="RESTREPO 2">RESTREPO 2</option>
+        <option value="RESTREPO 3">RESTREPO 3</option>
+        <option value="RIOHACHA">RIOHACHA</option>
+        <option value="SANTA LIBRADA">SANTA LIBRADA</option>
+        <option value="SANTO DOMINGO">SANTO DOMINGO</option>
+        <option value="SIMIJACA">SIMIJACA</option>
+        <option value="SUBA RINCON">SUBA RINCON</option>
+        <option value="TOCAIMA">TOCAIMA</option>
+        <option value="UBATE">UBATE</option>
+        <option value="UNISUR 2">UNISUR 2</option>
+        <option value="YOMASA">YOMASA</option>
+        <option value="ZIPAQUIRA">ZIPAQUIRA</option>
+      </select>
     </div>
     <div class="col-12">
       <button type="button" class="btn btn-success btn-sm w-100 fw-bold rounded-3" onclick="subirYUnirMitadLike()">📡 Subir y Unir Mitades</button>
@@ -63,6 +97,9 @@
         <button type="button" id="btnToggleFotos120" class="btn-toggle-fotos-estado modo-on" onclick="alternarPedirFotos120()">
           📸 Fotos &ge;120d: ON
         </button>
+        <button type="button" id="btnSubObs120" class="btn btn-outline-warning text-dark btn-sm py-1 px-2 fw-bold rounded-pill" style="font-size:0.72rem;" onclick="mostrarSublistaPistoleo('OBS120')">
+          📸 &ge;<span id="lblBtnSubDias">120</span>d (<span id="badgeSubObs120">0</span>)
+        </button>
       </div>
       <span class="small fw-bold text-primary" id="progresoPistoleoTxt">0 / 0 unidades pistoleadas</span>
     </div>
@@ -88,29 +125,7 @@
     </div>
   </div>
 
-  <!-- Semáforo por Familia y Categoría -->
-  <div class="card p-3 mb-3">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-      <div>
-        <h6 class="fw-bold mb-0 small">🚦 Semáforo de Avance por Familia y Categoría</h6>
-        <small class="text-muted" style="font-size: 0.72rem;">Verde = 100% cuadrado · Rojo = Faltan unidades (toca para filtrar y ver PLU y seriales)</small>
-      </div>
-      <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 rounded-pill fw-bold" style="font-size: 0.7rem;" onclick="limpiarFiltrosSemaforoPistoleo()">
-        Ver todos los filtros
-      </button>
-    </div>
-
-    <div class="mb-2">
-      <div class="small fw-bold text-muted mb-1" style="font-size: 0.7rem;">FAMILIAS</div>
-      <div id="semaforoFamiliasPistoleo" class="d-flex flex-wrap gap-1"></div>
-    </div>
-
-    <div>
-      <div class="small fw-bold text-muted mb-1" style="font-size: 0.7rem;">CATEGORÍAS (REGULAR Y FC)</div>
-      <div id="semaforoCategoriasPistoleo" class="d-flex flex-wrap gap-1"></div>
-    </div>
-  </div>
-
+  <!-- Panel de Foto Inmediata -->
   <div id="panelFotoInmediataPistoleo" class="card border-warning p-3 mb-3 d-none" style="border-width: 2px;">
     <div class="d-flex justify-content-between align-items-start mb-2">
       <div>
@@ -193,8 +208,9 @@
     </div>
   </div>
 
+  <!-- Tarjeta unificada sin botones duplicados -->
   <div class="resumen-financiero-card mb-3">
-    <div class="row g-2 mb-3">
+    <div class="row g-2 mb-2">
       <div class="col-4">
         <div class="fin-box fin-recup">
           <span class="fin-lbl">Cuadrados (OK)</span>
@@ -203,31 +219,19 @@
         </div>
       </div>
       <div class="col-4">
-        <div class="fin-box fin-bajas">
-          <span class="fin-lbl">Faltantes Cobro</span>
+        <div id="btnSubFaltantes" class="fin-box fin-bajas" style="cursor:pointer;border:2px solid #dc2626;" onclick="mostrarSublistaPistoleo('FALTANTES')">
+          <span class="fin-lbl">🚨 Faltantes Cobro (<span id="badgeSubFalt">0</span>)</span>
           <span class="fin-val" id="kpiPistFaltValor">$0</span>
           <span class="fin-sub" id="kpiPistFaltCant">0 und.</span>
         </div>
       </div>
       <div class="col-4">
-        <div class="fin-box fin-total">
-          <span class="fin-lbl">Sobrantes</span>
+        <div id="btnSubSobrantes" class="fin-box fin-total" style="cursor:pointer;border:2px solid transparent;" onclick="mostrarSublistaPistoleo('SOBRANTES')">
+          <span class="fin-lbl">➕ Sobrantes (<span id="badgeSubSob">0</span>)</span>
           <span class="fin-val" id="kpiPistSobCant">0</span>
           <span class="fin-sub" id="kpiPistSobValor">$0</span>
         </div>
       </div>
-    </div>
-
-    <div class="d-flex gap-1 mb-2">
-      <button type="button" id="btnSubFaltantes" class="btn btn-danger btn-sm flex-fill fw-bold rounded-3" onclick="mostrarSublistaPistoleo('FALTANTES')">
-        🚨 Faltantes (<span id="badgeSubFalt">0</span>)
-      </button>
-      <button type="button" id="btnSubSobrantes" class="btn btn-outline-primary btn-sm flex-fill fw-bold rounded-3" onclick="mostrarSublistaPistoleo('SOBRANTES')">
-        ➕ Sobrantes (<span id="badgeSubSob">0</span>)
-      </button>
-      <button type="button" id="btnSubObs120" class="btn btn-outline-warning text-dark btn-sm flex-fill fw-bold rounded-3" onclick="mostrarSublistaPistoleo('OBS120')">
-        📸 &ge;<span id="lblBtnSubDias">120</span>d (<span id="badgeSubObs120">0</span>)
-      </button>
     </div>
 
     <div class="input-group input-group-sm mb-2">
@@ -239,9 +243,8 @@
     </div>
     <div id="contenedorBuscadorPistoleados" class="mb-2"></div>
 
-    <div id="contenedorSublistaPistoleo" style="max-height: 290px; overflow-y: auto;" class="border rounded-3 p-2 bg-light mb-2"></div>
+    <div id="contenedorSublistaPistoleo" style="max-height: 460px; overflow-y: auto;" class="border rounded-3 p-2 bg-light mb-2"></div>
 
-    <!-- Desglose de PLU y Seriales (Verde = Pistoleado · Rojo = Falta) -->
     <div id="contenedorDesglosePluSeriales" class="mb-3"></div>
 
     <div class="row g-2">

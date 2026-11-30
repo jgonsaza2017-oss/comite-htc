@@ -12,10 +12,16 @@ let html5QrScanner = null;
 let syncVivoEnCurso = false;
 let intervaloSyncPistoleo = null;
 
-// Helpers simples
-const normSuc = (n) => typeof normalizarSucursalHTC === 'function'
-  ? normalizarSucursalHTC(n)
-  : String(n || '').trim().toUpperCase().replace(/\s+/g, ' ').replace(/^(LTE VICTORIA|LA VICTORIA)$/, 'LTE LA VICTORIA');
+const normSuc = (n) => {
+  const base = typeof normalizarSucursalHTC === 'function'
+    ? normalizarSucursalHTC(n)
+    : String(n || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!base) return '';
+  if (/^(LTE VICTORIA|LA VICTORIA)$/.test(base)) return 'LTE LA VICTORIA';
+  if (/^(BOSA HOLANDA)$/.test(base)) return 'LTE BOSA HOLANDA';
+  if (/^(PLAZA DE LAS AMERICAS|CC PLAZA AMERICAS)$/.test(base)) return 'CC PLAZA DE LAS AMERICAS';
+  return base;
+};
 
 const normCat = (v, fb = '') => typeof normalizarTextoCatalogoHTC === 'function'
   ? normalizarTextoCatalogoHTC(v, fb)
@@ -44,6 +50,31 @@ function parsearNumeroLikeSeguro(val) {
   }
   const num = Number(String(val || '').trim().replace(/\s+/g, '').replace(/\.(?=\d{3}(?:,|$))/g, '').replace(',', '.'));
   return Number.isFinite(num) ? num : 0;
+}
+
+function seleccionarTiendaEnDropdown(nombreTienda) {
+  const sel = document.getElementById('txtTiendaPistoleo');
+  const norm = normSuc(nombreTienda);
+  if (!sel || !norm) return;
+  if (![...sel.options].some(o => o.value === norm)) {
+    const opt = document.createElement('option');
+    opt.value = norm;
+    opt.textContent = norm;
+    sel.appendChild(opt);
+  }
+  sel.value = norm;
+  localStorage.setItem('htc_tienda_activa', norm);
+}
+
+function cambiarTiendaActivaPistoleo(valor) {
+  const suc = normSuc(valor);
+  localStorage.setItem('htc_tienda_activa', suc);
+  if (sesionPistoleo && suc) {
+    sesionPistoleo.sucursal = suc;
+    guardarSesionPistoleoLocal();
+    actualizarBadgesContextoPistoleo();
+  }
+  enfocarPistola();
 }
 
 function obtenerAuditorActivoPistoleo() {
@@ -77,11 +108,15 @@ function restaurarAuditorActivoUI() {
   const rs = (sesionPistoleo && sesionPistoleo.razonSocial) || localStorage.getItem('htc_razon_social_activa') || '';
   const selRs = document.getElementById('selRazonSocialPistoleo');
   if (selRs && rs && [...selRs.options].some(o => o.value === rs)) selRs.value = rs;
+
+  const tiendaGuardada = (sesionPistoleo && sesionPistoleo.sucursal) || localStorage.getItem('htc_tienda_activa') || '';
+  if (tiendaGuardada) seleccionarTiendaEnDropdown(tiendaGuardada);
 }
 
 function actualizarBadgesContextoPistoleo() {
   if (!sesionPistoleo) return;
   sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal);
+  seleccionarTiendaEnDropdown(sesionPistoleo.sucursal);
   const bTienda = document.getElementById('badgeTiendaPistoleo');
   const bRs = document.getElementById('badgeRazonSocialPistoleo');
   if (bTienda) bTienda.innerText = '🏪 TIENDA: ' + sesionPistoleo.sucursal;
@@ -121,6 +156,22 @@ function obtenerCampoFilaLike(cleanObj, posiblesClaves) {
     if (k !== undefined && String(cleanObj[k] ?? '').trim() !== '') return cleanObj[k];
   }
   return '';
+}
+
+function calcularCostoFaltanteItem(item) {
+  const diff = Math.max(0, Number(item.cantTeorica || 0) - Number(item.cantFisica || 0));
+  if (diff <= 0) return 0;
+  if (item.costosPorSerial && Object.keys(item.costosPorSerial).length > 0 && (item.serialesTeoricos || []).length > 0) {
+    const escSet = new Set((item.serialesEscaneados || []).map(normalizarClavePistoleo));
+    const pendientes = item.serialesTeoricos.filter(s => !escSet.has(normalizarClavePistoleo(s)));
+    if (pendientes.length > 0) {
+      return pendientes.reduce((acc, s) => {
+        const sn = normalizarClavePistoleo(s);
+        return acc + Number(item.costosPorSerial[sn] !== undefined ? item.costosPorSerial[sn] : (item.costoUnit || 0));
+      }, 0);
+    }
+  }
+  return diff * Number(item.costoUnit || 0);
 }
 
 function recalcularFisicoItem(item) {
@@ -167,6 +218,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
         cantTeorica: serTeo.length || Number(it.cantTeorica || 0),
         cantFisica: Number(it.cantFisica || 0),
         fisicoPorAuditor: { ...(it.fisicoPorAuditor || {}) },
+        costosPorSerial: { ...(it.costosPorSerial || {}) },
         serialesTeoricos: serTeo,
         serialesEscaneados: serEsc,
         serialesBaja: serBaja,
@@ -182,6 +234,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
     const act = mapa.get(cod);
     if (act.familia === 'SIN FAMILIA' && it.familia) act.familia = normCat(it.familia, 'SIN FAMILIA');
     if (act.categoria === 'SIN CATEGORIA' && it.categoria) act.categoria = normCat(it.categoria, 'SIN CATEGORIA');
+    act.costosPorSerial = { ...(act.costosPorSerial || {}), ...(it.costosPorSerial || {}) };
     act.serialesTeoricos = [...new Set([...(act.serialesTeoricos || []), ...serTeo])];
     act.cantTeorica = act.serialesTeoricos.length || Math.max(act.cantTeorica, Number(it.cantTeorica || 0));
     act.serialesEscaneados = [...new Set([...(act.serialesEscaneados || []), ...serEsc])]
@@ -361,20 +414,24 @@ function subirYUnirMitadLike() {
 
     rows.forEach((r) => {
       const clean = Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), v]));
+      const entradaRaw = String(obtenerCampoFilaLike(clean, ['Entrada']) || '').trim().toUpperCase();
+      const sucRaw = String(obtenerCampoFilaLike(clean, ['Sucursal']) || '').trim().toUpperCase();
+      if (!sucRaw || sucRaw.includes('REGISTROS') || entradaRaw.includes('REGISTROS')) return;
+
       const codigo = normalizarClavePistoleo(String(obtenerCampoFilaLike(clean, ['Codigo', 'Codigo Producto']) || '').split('(')[0]);
       const serial = normalizarClavePistoleo(obtenerCampoFilaLike(clean, ['Serial 1', 'Serial', 'Serial1', 'IMEI']));
       const desc = String(obtenerCampoFilaLike(clean, ['Descripcion', 'Producto']) || '').trim();
-      const sucFila = normSuc(obtenerCampoFilaLike(clean, ['Sucursal']));
+      const sucFila = normSuc(sucRaw);
       const rsFila = normCat(obtenerCampoFilaLike(clean, ['Razon Social', 'Empresa']));
       const categoria = normCat(obtenerCampoFilaLike(clean, ['Categoria', 'Subcategoria']), 'SIN CATEGORIA');
       const familia = normCat(obtenerCampoFilaLike(clean, ['Familia']), 'SIN FAMILIA');
 
       if (!rsDetectada && rsFila) rsDetectada = rsFila;
-      if (!tiendaNombre && sucFila && !sucFila.includes('REGISTROS')) {
+      if (!tiendaNombre && sucFila) {
         tiendaNombre = sucFila;
-        document.getElementById('txtTiendaPistoleo').value = tiendaNombre;
+        seleccionarTiendaEnDropdown(tiendaNombre);
       }
-      if (!codigo || codigo === '0' || !desc || desc === '0' || sucFila.includes('REGISTROS')) return;
+      if (!codigo || codigo === '0' || !desc || desc === '0') return;
       if (serial && serial !== 'NAN' && serial !== 'NONE') {
         if (vistos.has(`${codigo}|${serial}`)) return;
         vistos.add(`${codigo}|${serial}`);
@@ -390,6 +447,7 @@ function subirYUnirMitadLike() {
         mapa[codigo] = {
           codigo, descripcion: desc, categoria, familia,
           cantTeorica: 0, cantFisica: 0, fisicoPorAuditor: {},
+          costosPorSerial: {},
           serialesTeoricos: [], serialesEscaneados: [], serialesBaja: [],
           dias, costoUnit: costo,
           estado: estadoExcel || 'Bueno / funcional',
@@ -403,6 +461,7 @@ function subirYUnirMitadLike() {
       if (costo > 0 && !mapa[codigo].costoUnit) mapa[codigo].costoUnit = costo;
       if (serial && serial !== 'NAN' && serial !== 'NONE') {
         if (!mapa[codigo].serialesTeoricos.includes(serial)) mapa[codigo].serialesTeoricos.push(serial);
+        mapa[codigo].costosPorSerial[serial] = costo;
         mapa[codigo].cantTeorica = mapa[codigo].serialesTeoricos.length;
       } else {
         mapa[codigo].cantTeorica += cantFila;
@@ -416,6 +475,7 @@ function subirYUnirMitadLike() {
     }
 
     const sucursalFinal = normSuc(tiendaNombre || 'TIENDA');
+    seleccionarTiendaEnDropdown(sucursalFinal);
     if (rsDetectada) localStorage.setItem('htc_razon_social_activa', rsDetectada);
 
     let sesionNueva = {
@@ -727,7 +787,13 @@ function buscarProductoPistoleado(textoFiltro = '') {
           <span class="badge bg-success">${it.codigo}</span>
           <strong class="ms-1">${it.descripcion}</strong>
           <div class="text-muted" style="font-size:0.7rem;">Físico: <strong>${it.cantFisica}</strong> / ${it.cantTeorica} · ${it.dias}d</div>
-          ${(it.serialesEscaneados || []).length ? `<div class="d-flex flex-wrap gap-1 mt-1">${it.serialesEscaneados.map(s => `<span class="badge ${bajaSet.has(normalizarClavePistoleo(s)) ? 'bg-danger' : 'bg-light text-dark border'} font-monospace">${s}</span>`).join('')}</div>` : ''}
+          ${(it.serialesEscaneados || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${it.serialesEscaneados.map(s => {
+            const esBaja = bajaSet.has(normalizarClavePistoleo(s));
+            const bg = esBaja ? '#fef3c7' : '#ecfdf5';
+            const border = esBaja ? '#f59e0b' : '#34d399';
+            const color = esBaja ? '#92400e' : '#047857';
+            return `<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:8px;border:1.5px solid ${border};background:${bg};color:${color};font-family:monospace;font-size:11.5px;font-weight:700;">${s} • ${esBaja ? 'BAJA' : '✓ OK'}</span>`;
+          }).join('')}</div>` : ''}
         </div>
         <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold" style="font-size:0.7rem;"
           onclick="deshacerPistoleoCodigo('${it.codigo}'); buscarProductoPistoleado(document.getElementById('inputBuscarPistoleado')?.value || '');">↩ Quitar 1</button>
@@ -892,61 +958,79 @@ async function capturarFotoPistoleoLocal(numFoto, inputEl) {
   await aplicarFotoCamaraPistoleo(numFoto, base64);
 }
 
-// Semáforo unificado para Familia y Categoría
-function renderGrupoSemaforo(items, campo, filtroActivo, fnToggle) {
-  const valores = [...new Set(items.map(i => normCat(i[campo], 'SIN DATO')))].sort();
-  if (!valores.length) return `<span class="text-muted small">Sin datos.</span>`;
-  return valores.map(val => {
-    const faltan = items
-      .filter(i => normCat(i[campo], 'SIN DATO') === val)
-      .reduce((acc, it) => acc + Math.max(0, Number(it.cantTeorica || 0) - Number(it.cantFisica || 0)), 0);
-    const ok = faltan === 0;
-    const act = filtroActivo === val ? 'btn-semaforo-activo' : '';
-    return `<button type="button" class="btn-semaforo ${ok ? 'btn-semaforo-ok' : 'btn-semaforo-faltan'} ${act}"
-      onclick="${fnToggle}('${val.replace(/'/g, "\\'")}')">
-      <span>${ok ? '🟢' : '🔴'} ${val}</span>
-      <span>(${ok ? 'OK' : `Faltan ${faltan}`})</span>
-    </button>`;
-  }).join('');
-}
+// Construcción DOM de selectores Familia y Categoría
+function construirBarraFiltrosDOM(todosFaltantes) {
+  const wrap = document.createElement('div');
+  wrap.className = 'row g-1 mb-2';
 
-function toggleFiltroFamiliaPistoleo(fam) {
-  filtroFamiliaPistoleo = filtroFamiliaPistoleo === fam ? null : fam;
-  mostrarSublistaPistoleo('FALTANTES');
-  renderSemaforoPistoleo();
-}
+  const famMap = new Map();
+  todosFaltantes.forEach(i => {
+    const f = normCat(i.familia, 'SIN DATO');
+    famMap.set(f, (famMap.get(f) || 0) + (i.cantTeorica - i.cantFisica));
+  });
 
-function toggleFiltroCategoriaPistoleo(cat) {
-  filtroCategoriaPistoleo = filtroCategoriaPistoleo === cat ? null : cat;
-  mostrarSublistaPistoleo('FALTANTES');
-  renderSemaforoPistoleo();
-}
+  const catMap = new Map();
+  todosFaltantes
+    .filter(i => !filtroFamiliaPistoleo || normCat(i.familia, 'SIN DATO') === filtroFamiliaPistoleo)
+    .forEach(i => {
+      const c = normCat(i.categoria, 'SIN DATO');
+      catMap.set(c, (catMap.get(c) || 0) + (i.cantTeorica - i.cantFisica));
+    });
 
-function seleccionarFiltroFamiliaSelect(val) {
-  filtroFamiliaPistoleo = val || null;
-  mostrarSublistaPistoleo('FALTANTES');
-  renderSemaforoPistoleo();
-}
+  const crearSelect = (colClass, titulo, mapa, valActual, onChangeFn) => {
+    const col = document.createElement('div');
+    col.className = colClass;
+    const sel = document.createElement('select');
+    sel.className = 'form-select form-select-sm fw-bold';
+    sel.style.cssText = `font-size:0.74rem;${valActual ? 'border:1.5px solid #dc2626;background:#fef2f2;color:#b91c1c;' : ''}`;
 
-function seleccionarFiltroCategoriaSelect(val) {
-  filtroCategoriaPistoleo = val || null;
-  mostrarSublistaPistoleo('FALTANTES');
-  renderSemaforoPistoleo();
-}
+    const optAll = document.createElement('option');
+    optAll.value = '';
+    optAll.textContent = `${titulo} (${mapa.size})`;
+    sel.appendChild(optAll);
 
-function limpiarFiltrosSemaforoPistoleo() {
-  filtroFamiliaPistoleo = null;
-  filtroCategoriaPistoleo = null;
-  renderSemaforoPistoleo();
-  mostrarSublistaPistoleo(sublistaPistoleoVista);
-}
+    [...mapa.entries()].sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0])).forEach(([k, falt]) => {
+      const opt = document.createElement('option');
+      opt.value = k;
+      opt.textContent = `🔴 ${k} (Faltan ${falt})`;
+      if (valActual === k) opt.selected = true;
+      sel.appendChild(opt);
+    });
 
-function renderSemaforoPistoleo() {
-  if (!sesionPistoleo?.items) return;
-  const cFam = document.getElementById('semaforoFamiliasPistoleo');
-  const cCat = document.getElementById('semaforoCategoriasPistoleo');
-  if (cFam) cFam.innerHTML = renderGrupoSemaforo(sesionPistoleo.items, 'familia', filtroFamiliaPistoleo, 'toggleFiltroFamiliaPistoleo');
-  if (cCat) cCat.innerHTML = renderGrupoSemaforo(sesionPistoleo.items, 'categoria', filtroCategoriaPistoleo, 'toggleFiltroCategoriaPistoleo');
+    sel.addEventListener('change', () => onChangeFn(sel.value || null));
+    col.appendChild(sel);
+    return col;
+  };
+
+  wrap.appendChild(crearSelect('col-5', 'Todas las Familias', famMap, filtroFamiliaPistoleo, (v) => {
+    filtroFamiliaPistoleo = v;
+    filtroCategoriaPistoleo = null;
+    mostrarSublistaPistoleo('FALTANTES');
+  }));
+
+  wrap.appendChild(crearSelect('col-5', 'Todas las Categorías', catMap, filtroCategoriaPistoleo, (v) => {
+    filtroCategoriaPistoleo = v;
+    mostrarSublistaPistoleo('FALTANTES');
+  }));
+
+  const colBtn = document.createElement('div');
+  colBtn.className = 'col-2';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = (filtroFamiliaPistoleo || filtroCategoriaPistoleo)
+    ? 'btn btn-danger btn-sm w-100 fw-bold'
+    : 'btn btn-outline-secondary btn-sm w-100 fw-bold';
+  btn.style.fontSize = '0.72rem';
+  btn.textContent = (filtroFamiliaPistoleo || filtroCategoriaPistoleo) ? '✕ Todo' : 'Todo';
+  btn.addEventListener('click', () => {
+    filtroFamiliaPistoleo = null;
+    filtroCategoriaPistoleo = null;
+    mostrarSublistaPistoleo('FALTANTES');
+  });
+  colBtn.appendChild(btn);
+  wrap.appendChild(colBtn);
+
+  return wrap;
 }
 
 function filtrarPorSemaforo(lista) {
@@ -963,7 +1047,10 @@ function actualizarKPIsPistoleo() {
     teo += it.cantTeorica;
     fis += it.cantFisica;
     const diff = Math.max(0, it.cantTeorica - it.cantFisica);
-    if (diff > 0) { faltUnd += diff; faltVal += diff * it.costoUnit; }
+    if (diff > 0) {
+      faltUnd += diff;
+      faltVal += calcularCostoFaltanteItem(it);
+    }
   });
 
   const sobUnd = sesionPistoleo.sobrantes.reduce((a, s) => a + s.sobrante, 0);
@@ -972,16 +1059,40 @@ function actualizarKPIsPistoleo() {
 
   document.getElementById('progresoPistoleoTxt').innerText = `${fis} / ${teo} unidades pistoleadas`;
   document.getElementById('kpiPistOk').innerText = fis;
-  document.getElementById('kpiPistFaltValor').innerText = '$' + faltVal.toLocaleString('es-CO');
+  document.getElementById('kpiPistFaltValor').innerText = '$' + Math.round(faltVal).toLocaleString('es-CO');
   document.getElementById('kpiPistFaltCant').innerText = `${faltUnd} und.`;
   document.getElementById('kpiPistSobCant').innerText = sobUnd;
-  document.getElementById('kpiPistSobValor').innerText = '$' + sobVal.toLocaleString('es-CO');
+  document.getElementById('kpiPistSobValor').innerText = '$' + Math.round(sobVal).toLocaleString('es-CO');
   document.getElementById('badgeSubFalt').innerText = sesionPistoleo.items.filter(it => it.cantTeorica > it.cantFisica).length;
   document.getElementById('badgeSubSob').innerText = sesionPistoleo.sobrantes.length;
   document.getElementById('badgeSubObs120').innerText = obsItems.length;
 
-  renderSemaforoPistoleo();
   mostrarSublistaPistoleo(sublistaPistoleoVista);
+}
+
+function renderizarChipsSerialesPLU(item) {
+  const escSet = new Set((item.serialesEscaneados || []).map(normalizarClavePistoleo));
+  const bajaSet = new Set((item.serialesBaja || []).map(normalizarClavePistoleo));
+  const teo = item.serialesTeoricos || [];
+
+  if (!teo.length) {
+    return `<div class="d-flex justify-content-between align-items-center">
+      <span class="text-muted" style="font-size:0.74rem;">Producto sin serial individual.</span>
+      <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" style="font-size:0.72rem;" onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '')">🎯 +1</button>
+    </div>`;
+  }
+
+  return `<div style="font-size:11.5px;font-weight:700;color:#1e293b;margin-bottom:6px;">Seriales / IMEI del PLU ${item.codigo} (${teo.length}):</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">${teo.map(s => {
+      const sn = normalizarClavePistoleo(s);
+      const esOk = escSet.has(sn), esBaja = bajaSet.has(sn);
+      const bg = esBaja ? '#fef3c7' : (esOk ? '#ecfdf5' : '#fef2f2');
+      const bd = esBaja ? '#f59e0b' : (esOk ? '#34d399' : '#f87171');
+      const cl = esBaja ? '#92400e' : (esOk ? '#047857' : '#dc2626');
+      const txt = esBaja ? `${s} • BAJA` : (esOk ? `${s} • ✓ OK` : `${s} • Falta`);
+      const clk = (!esOk && !esBaja) ? `onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '${sn}')"` : '';
+      return `<button type="button" ${clk} style="padding:4px 10px;border-radius:8px;border:1.5px solid ${bd};background:${bg};color:${cl};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${(!esOk && !esBaja) ? 'pointer' : 'default'};">${txt}</button>`;
+    }).join('')}</div>`;
 }
 
 function toggleDetalleFaltantePistoleo(codigo) {
@@ -991,25 +1102,7 @@ function toggleDetalleFaltantePistoleo(codigo) {
   if (!panel || !item) return;
   if (!panel.classList.contains('d-none')) { panel.classList.add('d-none'); return; }
 
-  const escSet = new Set((item.serialesEscaneados || []).map(normalizarClavePistoleo));
-  const bajaSet = new Set((item.serialesBaja || []).map(normalizarClavePistoleo));
-  const teo = item.serialesTeoricos || [];
-
-  panel.innerHTML = teo.length
-    ? `<div class="fw-bold mb-1" style="font-size:0.72rem;">Seriales del PLU ${item.codigo} (${teo.length}) — toca un serial pendiente para pistolearlo:</div>
-       <div class="d-flex flex-wrap gap-1">${teo.map(s => {
-         const sn = normalizarClavePistoleo(s);
-         const esOk = escSet.has(sn);
-         const esBaja = bajaSet.has(sn);
-         const cls = esBaja ? 'bg-warning text-dark' : (esOk ? 'serial-chip-ok' : 'serial-chip-falta');
-         const tag = esBaja ? ' · BAJA' : (esOk ? ' · ✓ Pistoleado' : ' · 🎯 Pistolear');
-         const clickAttr = (!esOk && !esBaja) ? `style="font-size:0.72rem; cursor:pointer;" onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '${sn}')"` : `style="font-size:0.72rem;"`;
-         return `<span class="${cls}" ${clickAttr}>${s}${tag}</span>`;
-       }).join(' ')}</div>`
-    : `<div class="d-flex justify-content-between align-items-center">
-         <span class="text-muted" style="font-size:0.72rem;">Producto por cantidad sin serial individual.</span>
-         <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" style="font-size:0.7rem;" onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '')">🎯 Pistolear +1 unidad</button>
-       </div>`;
+  panel.innerHTML = renderizarChipsSerialesPLU(item);
   panel.classList.remove('d-none');
 }
 
@@ -1019,84 +1112,75 @@ function mostrarSublistaPistoleo(tipo) {
   const desgloseCont = document.getElementById('contenedorDesglosePluSeriales');
   if (desgloseCont) desgloseCont.innerHTML = '';
 
-  document.getElementById('btnSubFaltantes').className = tipo === 'FALTANTES' ? 'btn btn-danger btn-sm flex-fill fw-bold rounded-3' : 'btn btn-outline-danger btn-sm flex-fill fw-bold rounded-3';
-  document.getElementById('btnSubSobrantes').className = tipo === 'SOBRANTES' ? 'btn btn-primary btn-sm flex-fill fw-bold rounded-3' : 'btn btn-outline-primary btn-sm flex-fill fw-bold rounded-3';
-  document.getElementById('btnSubObs120').className = tipo === 'OBS120' ? 'btn btn-warning text-dark btn-sm flex-fill fw-bold rounded-3' : 'btn btn-outline-warning text-dark btn-sm flex-fill fw-bold rounded-3';
+  const boxFalt = document.getElementById('btnSubFaltantes');
+  const boxSob = document.getElementById('btnSubSobrantes');
+  const btnObs = document.getElementById('btnSubObs120');
+  if (boxFalt) boxFalt.style.border = tipo === 'FALTANTES' ? '2px solid #dc2626' : '2px solid transparent';
+  if (boxSob) boxSob.style.border = tipo === 'SOBRANTES' ? '2px solid #4f46e5' : '2px solid transparent';
+  if (btnObs) btnObs.className = tipo === 'OBS120'
+    ? 'btn btn-warning text-dark btn-sm py-1 px-2 fw-bold rounded-pill'
+    : 'btn btn-outline-warning text-dark btn-sm py-1 px-2 fw-bold rounded-pill';
 
   if (tipo === 'FALTANTES') {
     const todosFaltantes = sesionPistoleo.items.filter(it => it.cantTeorica > it.cantFisica);
-    const familiasUnicas = [...new Set(todosFaltantes.map(i => normCat(i.familia, 'SIN DATO')))].sort();
-    const categoriasUnicas = [...new Set(
-      todosFaltantes
-        .filter(i => !filtroFamiliaPistoleo || normCat(i.familia, 'SIN DATO') === filtroFamiliaPistoleo)
-        .map(i => normCat(i.categoria, 'SIN DATO'))
-    )].sort();
-
-    const barraSelectores = `
-      <div class="row g-1 mb-2">
-        <div class="col-5">
-          <select class="form-select form-select-sm fw-bold" style="font-size:0.72rem;" onchange="seleccionarFiltroFamiliaSelect(this.value)">
-            <option value="">Todas las Familias (${familiasUnicas.length})</option>
-            ${familiasUnicas.map(f => `<option value="${f}" ${filtroFamiliaPistoleo === f ? 'selected' : ''}>${f}</option>`).join('')}
-          </select>
-        </div>
-        <div class="col-5">
-          <select class="form-select form-select-sm fw-bold" style="font-size:0.72rem;" onchange="seleccionarFiltroCategoriaSelect(this.value)">
-            <option value="">Todas las Categorías (${categoriasUnicas.length})</option>
-            ${categoriasUnicas.map(c => `<option value="${c}" ${filtroCategoriaPistoleo === c ? 'selected' : ''}>${c}</option>`).join('')}
-          </select>
-        </div>
-        <div class="col-2">
-          <button type="button" class="btn btn-outline-secondary btn-sm w-100 fw-bold" style="font-size:0.7rem;" onclick="limpiarFiltrosSemaforoPistoleo()">Todo</button>
-        </div>
-      </div>
-    `;
-
     const faltantes = filtrarPorSemaforo(todosFaltantes);
-    const filtroLbl = [filtroFamiliaPistoleo, filtroCategoriaPistoleo].filter(Boolean).join(' · ');
+    const filtroLbl = [filtroFamiliaPistoleo, filtroCategoriaPistoleo].filter(Boolean).join(' › ');
+    cont.innerHTML = '';
+    cont.appendChild(construirBarraFiltrosDOM(todosFaltantes));
+
     if (!faltantes.length) {
-      cont.innerHTML = barraSelectores + `<div class="text-success small fw-bold text-center py-3">${filtroLbl ? `🟢 100% OK en ${filtroLbl}.` : '🎉 ¡Cero faltantes!'}</div>`;
+      const empty = document.createElement('div');
+      empty.className = 'text-success small fw-bold text-center py-3';
+      empty.textContent = filtroLbl ? `🟢 100% OK en ${filtroLbl}.` : '🎉 ¡Cero faltantes!';
+      cont.appendChild(empty);
       return;
     }
 
-    const totalUndFaltFiltro = faltantes.reduce((acc, f) => acc + (f.cantTeorica - f.cantFisica), 0);
-    const banner = filtroLbl
-      ? `<div class="alert alert-danger py-1 px-2 mb-2 small fw-bold d-flex justify-content-between align-items-center">
-           <span>🔴 Faltantes en ${filtroLbl}: ${faltantes.length} PLU (${totalUndFaltFiltro} und.)</span>
-           <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" style="font-size:0.68rem;" onclick="limpiarFiltrosSemaforoPistoleo()">Limpiar</button>
-         </div>` : '';
+    const listaWrap = document.createElement('div');
+    const abrirDirecto = Boolean(filtroFamiliaPistoleo || filtroCategoriaPistoleo) && faltantes.length <= 25;
 
-    cont.innerHTML = barraSelectores + banner + faltantes.map(f => {
+    listaWrap.innerHTML = faltantes.map(f => {
       const diff = f.cantTeorica - f.cantFisica;
+      const valorFaltLinea = calcularCostoFaltanteItem(f);
       const escSet = new Set((f.serialesEscaneados || []).map(normalizarClavePistoleo));
       const pend = (f.serialesTeoricos || []).filter(s => !escSet.has(normalizarClavePistoleo(s)));
       const codNorm = normalizarClavePistoleo(f.codigo);
       const primerSerialPend = pend.length ? normalizarClavePistoleo(pend[0]) : '';
+      const resumenSeriales = pend.length
+        ? `<div class="text-muted font-monospace mt-1" style="font-size:0.72rem;">Seriales: ${pend.slice(0, 3).join(', ')}${pend.length > 3 ? ` (+${pend.length - 3} más)` : ''}</div>`
+        : '';
 
       return `
-        <div class="py-2 px-2 border-bottom bg-white rounded-2 mb-1 small" style="cursor:pointer;" onclick="toggleDetalleFaltantePistoleo('${f.codigo}')">
-          <div class="d-flex justify-content-between align-items-center gap-2">
+        <div class="p-3 border bg-white rounded-3 mb-2 shadow-sm" style="cursor:pointer;" onclick="toggleDetalleFaltantePistoleo('${f.codigo}')">
+          <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
-              <span class="badge bg-dark">${f.codigo}</span>
-              <span class="badge bg-light text-dark border" style="font-size:0.64rem;">${f.familia || ''} · ${f.categoria || ''}</span>
-              <strong class="ms-1">${f.descripcion}</strong>
-              <div class="text-muted" style="font-size:0.7rem;">
-                Teórico: ${f.cantTeorica} · Físico: ${f.cantFisica} · <span class="text-danger fw-bold">Faltan: ${diff}</span>
-                ${pend.length ? ` · <span class="text-primary fw-semibold">📋 Ver ${pend.length} Serial/IMEI</span>` : ''}
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                <span class="badge bg-dark px-2 py-1" style="font-size:0.78rem;">${f.codigo}</span>
+                <span class="badge bg-light text-dark border" style="font-size:0.66rem;">${f.familia || ''} · ${f.categoria || ''}</span>
+                <strong style="font-size:0.9rem;color:#0f172a;">${f.descripcion}</strong>
               </div>
+              <div class="text-muted" style="font-size:0.78rem;">
+                Teórico: <strong>${f.cantTeorica}</strong> · Físico: <strong>${f.cantFisica}</strong> · <span class="text-danger fw-bold">Faltan: ${diff}</span>
+                ${pend.length ? ` · <span class="text-primary fw-bold">📋 Ver ${pend.length} Serial/IMEI</span>` : ''}
+              </div>
+              ${resumenSeriales}
             </div>
             <div class="text-end flex-shrink-0">
-              <div class="fw-bold text-danger">$${(diff * f.costoUnit).toLocaleString('es-CO')}</div>
+              <div class="fw-bold text-danger" style="font-size:0.95rem;">$${Math.round(valorFaltLinea).toLocaleString('es-CO')}</div>
+              <div class="text-muted" style="font-size:0.68rem;">Para cobro</div>
               <div class="d-flex justify-content-end gap-1 mt-1">
-                <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" style="font-size:0.66rem;"
+                <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" style="font-size:0.7rem;"
                   onclick="event.stopPropagation(); pistolearUnidadDesdeFaltante('${f.codigo}', '${primerSerialPend}')">🎯 +1</button>
-                ${f.cantFisica > 0 ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.65rem;" onclick="event.stopPropagation(); deshacerPistoleoCodigo('${f.codigo}')">↩ -1</button>` : ''}
+                ${f.cantFisica > 0 ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.7rem;" onclick="event.stopPropagation(); deshacerPistoleoCodigo('${f.codigo}')">↩ Quitar 1</button>` : ''}
               </div>
             </div>
           </div>
-          <div id="detalle-faltante-seriales-${codNorm}" class="d-none mt-2 pt-2 border-top" onclick="event.stopPropagation()"></div>
+          <div id="detalle-faltante-seriales-${codNorm}" class="${abrirDirecto ? '' : 'd-none'} mt-2 pt-2 border-top" onclick="event.stopPropagation()">
+            ${abrirDirecto ? renderizarChipsSerialesPLU(f) : ''}
+          </div>
         </div>`;
     }).join('');
+    cont.appendChild(listaWrap);
   } else if (tipo === 'SOBRANTES') {
     if (!sesionPistoleo.sobrantes.length && !sesionPistoleo.cruces?.length) {
       cont.innerHTML = '<div class="text-muted small text-center py-3">Sin sobrantes registrados.</div>';
@@ -1215,7 +1299,8 @@ function exportarActaPistoleoCSV() {
     const diff = it.cantTeorica - it.cantFisica;
     if (diff > 0) {
       const ser = it.serialesTeoricos.filter(s => !it.serialesEscaneados.includes(s)).join(', ');
-      csv += `"FALTANTE COBRO";"${suc}";"${sesionPistoleo.razonSocial || ''}";"${it.familia || ''}";"${it.categoria || ''}";"${it.codigo}";"${it.descripcion}";"${ser}";${it.cantTeorica};${it.cantFisica};${diff};${it.costoUnit};${diff * it.costoUnit};"No encontrado";"Faltante en auditoria fisica"\n`;
+      const valFalt = calcularCostoFaltanteItem(it);
+      csv += `"FALTANTE COBRO";"${suc}";"${sesionPistoleo.razonSocial || ''}";"${it.familia || ''}";"${it.categoria || ''}";"${it.codigo}";"${it.descripcion}";"${ser}";${it.cantTeorica};${it.cantFisica};${diff};${it.costoUnit};${valFalt};"No encontrado";"Faltante en auditoria fisica"\n`;
     }
     if (it.cantFisica > 0 && (it.dias >= MIN_DIAS_COMITE || String(it.estado || '').toUpperCase() === 'BAJA' || it.serialesBaja?.length)) {
       dividirLotesComitePorSerialBaja(it).forEach(l => {
@@ -1250,7 +1335,7 @@ async function cerrarYEnviarAuditoriaTienda() {
     codigo: it.codigo, descripcion: it.descripcion, familia: it.familia || '', categoria: it.categoria || '',
     seriales: it.serialesTeoricos.filter(s => !it.serialesEscaneados.includes(s)).join(', '),
     cantTeorica: it.cantTeorica, cantFisica: it.cantFisica, faltante: it.cantTeorica - it.cantFisica,
-    costoUnit: it.costoUnit, valorCobro: (it.cantTeorica - it.cantFisica) * it.costoUnit
+    costoUnit: it.costoUnit, valorCobro: calcularCostoFaltanteItem(it)
   }));
 
   const lotesComite = sesionPistoleo.items
