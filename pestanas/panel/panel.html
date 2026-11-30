@@ -127,11 +127,13 @@
     color: #ffffff;
   }
   .panel-kpi-glass {
-    background: rgba(255, 255, 255, 0.9);
-    border: 1px solid rgba(203, 213, 225, 0.8);
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(203, 213, 225, 0.85);
     border-radius: 12px;
-    padding: 9px 12px;
+    padding: 9px 10px;
     cursor: pointer;
+    min-width: 0;
+    overflow: hidden;
     transition: all 0.15s ease;
   }
   .panel-kpi-glass:hover {
@@ -157,9 +159,40 @@
     padding-bottom: 6px;
   }
   @media (max-width: 768px) {
-    .audit-glass-shell { flex-direction: column; }
-    .audit-glass-rail { width: 100%; }
-    .audit-glass-rail.abierto { position: relative; width: 100%; }
+    .audit-glass-shell {
+      flex-direction: column;
+      gap: 8px;
+    }
+    .audit-glass-rail:not(.abierto) {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px;
+      overflow-x: auto;
+    }
+    .audit-glass-rail:not(.abierto) .rail-toggle-btn {
+      width: auto;
+      padding: 0 10px;
+      margin-bottom: 0;
+      flex-shrink: 0;
+    }
+    .audit-glass-rail:not(.abierto) .rail-item {
+      width: auto;
+      flex: 1;
+      margin-bottom: 0;
+      padding: 6px 4px;
+    }
+    .audit-glass-rail.abierto {
+      position: relative;
+      width: 100%;
+    }
+    .panel-kpi-glass > div:nth-child(2) {
+      font-size: 13.5px !important;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 </style>
 
