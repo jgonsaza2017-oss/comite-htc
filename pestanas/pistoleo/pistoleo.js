@@ -29,6 +29,29 @@ const normCat = (v, fb = '') => typeof normalizarTextoCatalogoHTC === 'function'
 
 const limpiarClave = (v) => String(v || '').trim().replace(/\.0+$/, '').replace(/\s+/g, '').toUpperCase();
 
+const claveSesionPorSede = (sucursal) => {
+  const s = normSuc(sucursal).replace(/[^A-Z0-9]+/g, '_');
+  return s ? `htc_sesion_sede_${s}` : '';
+};
+
+function guardarSesionPorSede(sesionObj) {
+  if (!sesionObj || !sesionObj.sucursal) return;
+  const key = claveSesionPorSede(sesionObj.sucursal);
+  if (key) localStorage.setItem(key, JSON.stringify(sesionObj));
+}
+
+function cargarSesionPorSede(sucursal) {
+  const key = claveSesionPorSede(sucursal);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && normSuc(parsed.sucursal) === normSuc(sucursal)) return parsed;
+  } catch (e) {}
+  return null;
+}
+
 function normalizarClavePistoleo(val) {
   if (val === null || val === undefined || val === '') return '';
   if (typeof val === 'number') {
@@ -69,10 +92,26 @@ function seleccionarTiendaEnDropdown(nombreTienda) {
 function cambiarTiendaActivaPistoleo(valor) {
   const suc = normSuc(valor);
   localStorage.setItem('htc_tienda_activa', suc);
-  if (sesionPistoleo && suc) {
-    sesionPistoleo.sucursal = suc;
+  if (!suc) return;
+
+  // Guardar la sesión actual de la sede anterior antes de cambiar
+  if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
+    guardarSesionPorSede(sesionPistoleo);
+  }
+
+  // Cargar la sesión propia de la nueva sede (nunca hereda el inventario de otra sede)
+  const sesionGuardadaSede = cargarSesionPorSede(suc);
+  if (sesionGuardadaSede && sesionGuardadaSede.items?.length) {
+    sesionPistoleo = sesionGuardadaSede;
     guardarSesionPistoleoLocal();
+    restaurarUIPistoleo();
+  } else if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === suc) {
     actualizarBadgesContextoPistoleo();
+  } else {
+    sesionPistoleo = null;
+    localStorage.removeItem('htc_sesion_pistoleo');
+    document.getElementById('zonaTrabajoPistoleo')?.classList.add('d-none');
+    document.getElementById('panelFotoInmediataPistoleo')?.classList.add('d-none');
   }
   enfocarPistola();
 }
@@ -130,7 +169,11 @@ function guardarEstadoDeshacerLocal() {
 }
 
 function guardarSesionPistoleoLocal() {
-  if (sesionPistoleo) localStorage.setItem('htc_sesion_pistoleo', JSON.stringify(sesionPistoleo));
+  if (sesionPistoleo) {
+    sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal);
+    localStorage.setItem('htc_sesion_pistoleo', JSON.stringify(sesionPistoleo));
+    guardarSesionPorSede(sesionPistoleo);
+  }
 }
 
 function marcarPluFotoPedida(cod) {
@@ -193,6 +236,13 @@ function consolidarSesionesInventarioTotal(base, entrante) {
   }
   if (!entrante) {
     base.sucursal = normSuc(base.sucursal);
+    return base;
+  }
+
+  // REGLA ESTRICTA: Sedes diferentes nunca se consolidan ni mezclan
+  const sucBase = normSuc(base.sucursal);
+  const sucEntrante = normSuc(entrante.sucursal);
+  if (sucBase && sucEntrante && sucBase !== sucEntrante) {
     return base;
   }
 
@@ -299,7 +349,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
   return {
     ...base,
     ...entrante,
-    sucursal: normSuc(entrante.sucursal || base.sucursal),
+    sucursal: sucEntrante || sucBase,
     razonSocial: normCat(entrante.razonSocial || base.razonSocial || localStorage.getItem('htc_razon_social_activa') || ''),
     mitadesCargadas: [...new Set([...(base.mitadesCargadas || []), ...(entrante.mitadesCargadas || []), base.auditor, entrante.auditor].filter(Boolean))],
     items: itemsCons,
@@ -321,10 +371,14 @@ function inicializarModuloPistoleo() {
         syncVivoEnCurso = true;
         try {
           const d = await (await fetch(API_URL)).json();
-          if (d.sesionVivo) {
+          // Solo sincronizar en vivo si la nube corresponde exactamente a la misma sede
+          if (d.sesionVivo && normSuc(d.sesionVivo.sucursal) === normSuc(sesionPistoleo.sucursal)) {
             fusionarProgresoEnVivo(d.sesionVivo);
             const bdg = document.getElementById('badgeSyncVivoPistoleo');
             if (bdg) bdg.innerText = `🟢 Sinc. ${new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+          } else {
+            const bdg = document.getElementById('badgeSyncVivoPistoleo');
+            if (bdg) bdg.innerText = `🔒 Sede ${normSuc(sesionPistoleo.sucursal)} aislada`;
           }
         } catch (e) {
           const bdg = document.getElementById('badgeSyncVivoPistoleo');
@@ -403,122 +457,148 @@ function subirYUnirMitadLike() {
 
   msg.innerText = `Leyendo base total de ${auditorMitad} y cruzando avances...`;
   const reader = new FileReader();
+
+  reader.onerror = function() {
+    msg.innerText = '⚠️ No se pudo leer el archivo seleccionado. Verifica que no esté abierto en Excel.';
+  };
+
   reader.onload = async function(e) {
-    const wb = XLSX.read(e.target.result, { type: 'array', raw: true });
-    const hoja = wb.SheetNames.includes('Toma(pistoleo)') ? 'Toma(pistoleo)' : wb.SheetNames[0];
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[hoja], { defval: '', raw: true });
-
-    const mapa = {};
-    const vistos = new Set();
-    let rsDetectada = razonSocialSel;
-
-    rows.forEach((r) => {
-      const clean = Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), v]));
-      const entradaRaw = String(obtenerCampoFilaLike(clean, ['Entrada']) || '').trim().toUpperCase();
-      const sucRaw = String(obtenerCampoFilaLike(clean, ['Sucursal']) || '').trim().toUpperCase();
-      if (!sucRaw || sucRaw.includes('REGISTROS') || entradaRaw.includes('REGISTROS')) return;
-
-      const codigo = normalizarClavePistoleo(String(obtenerCampoFilaLike(clean, ['Codigo', 'Codigo Producto']) || '').split('(')[0]);
-      const serial = normalizarClavePistoleo(obtenerCampoFilaLike(clean, ['Serial 1', 'Serial', 'Serial1', 'IMEI']));
-      const desc = String(obtenerCampoFilaLike(clean, ['Descripcion', 'Producto']) || '').trim();
-      const sucFila = normSuc(sucRaw);
-      const rsFila = normCat(obtenerCampoFilaLike(clean, ['Razon Social', 'Empresa']));
-      const categoria = normCat(obtenerCampoFilaLike(clean, ['Categoria', 'Subcategoria']), 'SIN CATEGORIA');
-      const familia = normCat(obtenerCampoFilaLike(clean, ['Familia']), 'SIN FAMILIA');
-
-      if (!rsDetectada && rsFila) rsDetectada = rsFila;
-      if (!tiendaNombre && sucFila) {
-        tiendaNombre = sucFila;
-        seleccionarTiendaEnDropdown(tiendaNombre);
-      }
-      if (!codigo || codigo === '0' || !desc || desc === '0') return;
-      if (serial && serial !== 'NAN' && serial !== 'NONE') {
-        if (vistos.has(`${codigo}|${serial}`)) return;
-        vistos.add(`${codigo}|${serial}`);
-      }
-
-      const dias = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Antiguedad', 'Dias en inventario']) || 0);
-      const costo = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Costo de compra']) || 0);
-      const estadoExcel = String(obtenerCampoFilaLike(clean, ['Novedades(estado)', 'Estado']) || '').trim();
-      const obsExcel = String(obtenerCampoFilaLike(clean, ['Observacion']) || '').trim();
-      const cantFila = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Existencias', 'Existencia', 'Cantidad']) || 1) || 1;
-
-      if (!mapa[codigo]) {
-        mapa[codigo] = {
-          codigo, descripcion: desc, categoria, familia,
-          cantTeorica: 0, cantFisica: 0, fisicoPorAuditor: {},
-          costosPorSerial: {},
-          serialesTeoricos: [], serialesEscaneados: [], serialesBaja: [],
-          dias, costoUnit: costo,
-          estado: estadoExcel || 'Bueno / funcional',
-          observacion: obsExcel || 'Caja deteriorada y con polvo.',
-          obsAdicional: '', esEstadoOtro: false,
-          fotoSolicitadaPLU: estadoExcel.toUpperCase() === 'BAJA' || plusConFotoPedida.has(codigo),
-          foto1: '', foto2: ''
-        };
-      }
-      if (dias > mapa[codigo].dias) mapa[codigo].dias = dias;
-      if (costo > 0 && !mapa[codigo].costoUnit) mapa[codigo].costoUnit = costo;
-      if (serial && serial !== 'NAN' && serial !== 'NONE') {
-        if (!mapa[codigo].serialesTeoricos.includes(serial)) mapa[codigo].serialesTeoricos.push(serial);
-        mapa[codigo].costosPorSerial[serial] = costo;
-        mapa[codigo].cantTeorica = mapa[codigo].serialesTeoricos.length;
-      } else {
-        mapa[codigo].cantTeorica += cantFila;
-      }
-    });
-
-    const items = Object.values(mapa);
-    if (!items.length) {
-      msg.innerText = 'No se encontraron productos válidos en ese archivo Excel.';
-      return;
-    }
-
-    const sucursalFinal = normSuc(tiendaNombre || 'TIENDA');
-    seleccionarTiendaEnDropdown(sucursalFinal);
-    if (rsDetectada) localStorage.setItem('htc_razon_social_activa', rsDetectada);
-
-    let sesionNueva = {
-      sucursal: sucursalFinal,
-      razonSocial: rsDetectada,
-      auditor: auditorMitad,
-      mitadesCargadas: [auditorMitad],
-      items, sobrantes: [], cruces: []
-    };
-
-    if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal) {
-      sesionNueva = consolidarSesionesInventarioTotal(sesionPistoleo, sesionNueva);
-    }
     try {
-      const dRem = await (await fetch(API_URL)).json();
-      if (dRem.sesionVivo && normSuc(dRem.sesionVivo.sucursal) === sucursalFinal) {
-        sesionNueva = consolidarSesionesInventarioTotal(dRem.sesionVivo, sesionNueva);
+      const wb = XLSX.read(e.target.result, { type: 'array', raw: true });
+      const hoja = wb.SheetNames.includes('Toma(pistoleo)') ? 'Toma(pistoleo)' : wb.SheetNames[0];
+      if (!hoja || !wb.Sheets[hoja]) {
+        msg.innerText = '⚠️ El archivo Excel no tiene hojas válidas.';
+        return;
       }
-    } catch (err) {}
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[hoja], { defval: '', raw: true });
 
-    fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'iniciar_sesion_vivo', sesion: sesionNueva }) })
-      .then(r => r.json())
-      .then(res => {
-        sesionPistoleo = res.ok && res.sesion ? consolidarSesionesInventarioTotal(sesionNueva, res.sesion) : sesionNueva;
-        guardarSesionPistoleoLocal();
-        restaurarUIPistoleo();
-        if (typeof poblarSucursales === 'function') poblarSucursales();
-        const und = items.reduce((a, b) => a + Number(b.cantTeorica || 0), 0);
-        msg.innerText = `✅ Base cargada (${(sesionPistoleo.mitadesCargadas || [auditorMitad]).join(' + ')}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}.`;
-      })
-      .catch(() => {
-        sesionPistoleo = sesionNueva;
-        guardarSesionPistoleoLocal();
-        restaurarUIPistoleo();
-        msg.innerText = '⚠️ Guardado local sin conexión a la nube.';
+      const mapa = {};
+      const vistos = new Set();
+      let rsDetectada = razonSocialSel;
+
+      rows.forEach((r) => {
+        const clean = Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), v]));
+        const entradaRaw = String(obtenerCampoFilaLike(clean, ['Entrada']) || '').trim().toUpperCase();
+        const sucRaw = String(obtenerCampoFilaLike(clean, ['Sucursal']) || '').trim().toUpperCase();
+        if (!sucRaw || sucRaw.includes('REGISTROS') || entradaRaw.includes('REGISTROS')) return;
+
+        const codigo = normalizarClavePistoleo(String(obtenerCampoFilaLike(clean, ['Codigo', 'Codigo Producto']) || '').split('(')[0]);
+        const serial = normalizarClavePistoleo(obtenerCampoFilaLike(clean, ['Serial 1', 'Serial', 'Serial1', 'IMEI']));
+        const desc = String(obtenerCampoFilaLike(clean, ['Descripcion', 'Producto']) || '').trim();
+        const sucFila = normSuc(sucRaw);
+        const rsFila = normCat(obtenerCampoFilaLike(clean, ['Razon Social', 'Empresa']));
+        const categoria = normCat(obtenerCampoFilaLike(clean, ['Categoria', 'Subcategoria']), 'SIN CATEGORIA');
+        const familia = normCat(obtenerCampoFilaLike(clean, ['Familia']), 'SIN FAMILIA');
+
+        if (!rsDetectada && rsFila) rsDetectada = rsFila;
+        if (!tiendaNombre && sucFila) {
+          tiendaNombre = sucFila;
+          seleccionarTiendaEnDropdown(tiendaNombre);
+        }
+        if (!codigo || codigo === '0' || !desc || desc === '0') return;
+        if (serial && serial !== 'NAN' && serial !== 'NONE') {
+          if (vistos.has(`${codigo}|${serial}`)) return;
+          vistos.add(`${codigo}|${serial}`);
+        }
+
+        const dias = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Antiguedad', 'Dias en inventario']) || 0);
+        const costo = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Costo de compra']) || 0);
+        const estadoExcel = String(obtenerCampoFilaLike(clean, ['Novedades(estado)', 'Estado']) || '').trim();
+        const obsExcel = String(obtenerCampoFilaLike(clean, ['Observacion']) || '').trim();
+        const cantFila = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Existencias', 'Existencia', 'Cantidad']) || 1) || 1;
+
+        if (!mapa[codigo]) {
+          mapa[codigo] = {
+            codigo, descripcion: desc, categoria, familia,
+            cantTeorica: 0, cantFisica: 0, fisicoPorAuditor: {},
+            costosPorSerial: {},
+            serialesTeoricos: [], serialesEscaneados: [], serialesBaja: [],
+            dias, costoUnit: costo,
+            estado: estadoExcel || 'Bueno / funcional',
+            observacion: obsExcel || 'Caja deteriorada y con polvo.',
+            obsAdicional: '', esEstadoOtro: false,
+            fotoSolicitadaPLU: estadoExcel.toUpperCase() === 'BAJA' || plusConFotoPedida.has(codigo),
+            foto1: '', foto2: ''
+          };
+        }
+        if (dias > mapa[codigo].dias) mapa[codigo].dias = dias;
+        if (costo > 0 && !mapa[codigo].costoUnit) mapa[codigo].costoUnit = costo;
+        if (serial && serial !== 'NAN' && serial !== 'NONE') {
+          if (!mapa[codigo].serialesTeoricos.includes(serial)) mapa[codigo].serialesTeoricos.push(serial);
+          mapa[codigo].costosPorSerial[serial] = costo;
+          mapa[codigo].cantTeorica = mapa[codigo].serialesTeoricos.length;
+        } else {
+          mapa[codigo].cantTeorica += cantFila;
+        }
       });
-    enfocarPistola();
+
+      const items = Object.values(mapa);
+      if (!items.length) {
+        msg.innerText = '⚠️ No se encontraron productos válidos en ese archivo Excel. Revisa que tenga columnas Codigo, Descripcion y Sucursal.';
+        return;
+      }
+
+      const sucursalFinal = normSuc(tiendaNombre || 'TIENDA');
+      seleccionarTiendaEnDropdown(sucursalFinal);
+      if (rsDetectada) localStorage.setItem('htc_razon_social_activa', rsDetectada);
+
+      let sesionNueva = {
+        sucursal: sucursalFinal,
+        razonSocial: rsDetectada,
+        auditor: auditorMitad,
+        mitadesCargadas: [auditorMitad],
+        items, sobrantes: [], cruces: []
+      };
+
+      // Solo unir si ya existe una sesión guardada de esa MISMA sede
+      const sesionPreviaMismaSede = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
+        ? sesionPistoleo
+        : cargarSesionPorSede(sucursalFinal);
+
+      if (sesionPreviaMismaSede && normSuc(sesionPreviaMismaSede.sucursal) === sucursalFinal) {
+        sesionNueva = consolidarSesionesInventarioTotal(sesionPreviaMismaSede, sesionNueva);
+      }
+
+      // Apertura inmediata local y respaldo exclusivo por sede
+      sesionPistoleo = sesionNueva;
+      guardarSesionPistoleoLocal();
+      restaurarUIPistoleo();
+      if (typeof poblarSucursales === 'function') poblarSucursales();
+      const und = items.reduce((a, b) => a + Number(b.cantTeorica || 0), 0);
+      msg.innerText = `✅ Base cargada (${auditorMitad}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}.`;
+      enfocarPistola();
+
+      // Sincronizar con la nube SOLO si la nube también tiene esa misma sede
+      try {
+        const dRem = await (await fetch(API_URL)).json();
+        const mismaSedeNube = dRem.sesionVivo && normSuc(dRem.sesionVivo.sucursal) === sucursalFinal;
+        if (mismaSedeNube) {
+          sesionNueva = consolidarSesionesInventarioTotal(dRem.sesionVivo, sesionNueva);
+        }
+        const res = await (await fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify({ accion: 'iniciar_sesion_vivo', sesion: sesionNueva })
+        })).json();
+        if (res.ok && res.sesion && normSuc(res.sesion.sucursal) === sucursalFinal) {
+          sesionPistoleo = consolidarSesionesInventarioTotal(sesionNueva, res.sesion);
+          guardarSesionPistoleoLocal();
+          restaurarUIPistoleo();
+        }
+        msg.innerText = `✅ Base cargada (${(sesionPistoleo.mitadesCargadas || [auditorMitad]).join(' + ')}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}.`;
+      } catch (errSync) {
+        msg.innerText = `✅ Base cargada localmente (${items.length} refs · ${und} und.) en ${sesionPistoleo.sucursal}.`;
+      }
+    } catch (err) {
+      console.error('Error leyendo Excel LIKE:', err);
+      msg.innerText = '⚠️ Error al leer el archivo Excel: ' + (err?.message || 'formato no compatible. Guárdalo como .xlsx e intenta de nuevo.');
+    }
   };
   reader.readAsArrayBuffer(file);
 }
 
 async function unirseASesionVivo() {
   const msg = document.getElementById('msgCargaLike');
+  const sucSel = normSuc(document.getElementById('txtTiendaPistoleo')?.value || sesionPistoleo?.sucursal || '');
   msg.innerText = '📡 Conectando y cruzando avances desde Google Sheets...';
   try {
     const data = await (await fetch(API_URL)).json();
@@ -527,6 +607,10 @@ async function unirseASesionVivo() {
       return;
     }
     const sucRem = normSuc(data.sesionVivo.sucursal);
+    if (sucSel && sucRem && sucSel !== sucRem) {
+      msg.innerText = `⚠️ En la nube está activa la sede ${sucRem}, pero trabajas en ${sucSel}. Son inventarios distintos y no se mezclan.`;
+      return;
+    }
     sesionPistoleo = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucRem)
       ? consolidarSesionesInventarioTotal(sesionPistoleo, data.sesionVivo)
       : consolidarSesionesInventarioTotal(null, data.sesionVivo);
@@ -541,12 +625,22 @@ async function unirseASesionVivo() {
 }
 
 function enviarDisparoEnVivo(payload) {
+  if (!sesionPistoleo?.sucursal) return;
   fetch(API_URL, {
     method: 'POST',
-    body: JSON.stringify({ accion: 'sync_disparo_vivo', auditor: obtenerAuditorActivoPistoleo(), ...payload })
+    body: JSON.stringify({
+      accion: 'sync_disparo_vivo',
+      sucursal: normSuc(sesionPistoleo.sucursal),
+      auditor: obtenerAuditorActivoPistoleo(),
+      ...payload
+    })
   })
     .then(r => r.json())
-    .then(res => { if (res.ok && res.sesion && sesionPistoleo) fusionarProgresoEnVivo(res.sesion); })
+    .then(res => {
+      if (res.ok && res.sesion && sesionPistoleo && normSuc(res.sesion.sucursal) === normSuc(sesionPistoleo.sucursal)) {
+        fusionarProgresoEnVivo(res.sesion);
+      }
+    })
     .catch(() => {});
 }
 
@@ -565,7 +659,12 @@ function fusionarProgresoEnVivo(remoto) {
 }
 
 function reiniciarSesionPistoleo() {
-  if (!confirm('¿Seguro que deseas borrar el conteo actual en memoria para iniciar una tienda nueva?')) return;
+  const sucActual = normSuc(sesionPistoleo?.sucursal || document.getElementById('txtTiendaPistoleo')?.value || '');
+  if (!confirm(`¿Seguro que deseas borrar el conteo actual en memoria${sucActual ? ' de ' + sucActual : ''} para iniciar de nuevo?`)) return;
+  if (sucActual) {
+    const keySede = claveSesionPorSede(sucActual);
+    if (keySede) localStorage.removeItem(keySede);
+  }
   ['htc_sesion_pistoleo', 'htc_plus_foto_pedida', 'htc_seriales_deshechos', 'htc_ajustes_deshacer_plu', 'htc_sobrantes_eliminados']
     .forEach(k => localStorage.removeItem(k));
   plusConFotoPedida.clear();
@@ -1325,12 +1424,14 @@ async function cerrarYEnviarAuditoriaTienda() {
   btn.disabled = true;
   msg.innerText = 'Sincronizando y guardando cierre en Sheets...';
 
+  const suc = normSuc(sesionPistoleo.sucursal);
   try {
     const dPre = await (await fetch(API_URL)).json();
-    if (dPre.sesionVivo) fusionarProgresoEnVivo(dPre.sesionVivo);
+    if (dPre.sesionVivo && normSuc(dPre.sesionVivo.sucursal) === suc) {
+      fusionarProgresoEnVivo(dPre.sesionVivo);
+    }
   } catch (e) {}
 
-  const suc = normSuc(sesionPistoleo.sucursal);
   const faltantes = sesionPistoleo.items.filter(it => it.cantTeorica > it.cantFisica).map(it => ({
     codigo: it.codigo, descripcion: it.descripcion, familia: it.familia || '', categoria: it.categoria || '',
     seriales: it.serialesTeoricos.filter(s => !it.serialesEscaneados.includes(s)).join(', '),
