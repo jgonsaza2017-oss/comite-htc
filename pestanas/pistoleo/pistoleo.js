@@ -12,10 +12,25 @@ let html5QrScanner = null;
 let syncVivoEnCurso = false;
 let intervaloSyncPistoleo = null;
 
+const repararCodificacionTextoHTC = (txt) => String(txt || '')
+  .replace(/Ã³/g, 'ó')
+  .replace(/Ã“/g, 'Ó')
+  .replace(/Ã±/g, 'ñ')
+  .replace(/Ã‘/g, 'Ñ')
+  .replace(/Ã©/g, 'é')
+  .replace(/Ã‰/g, 'É')
+  .replace(/Ã¡/g, 'á')
+  .replace(/Ã/g, 'Á')
+  .replace(/Ã­/g, 'í')
+  .replace(/Ã/g, 'Í')
+  .replace(/Ãº/g, 'ú')
+  .replace(/Ãš/g, 'Ú');
+
 const normSuc = (n) => {
+  const limpioCodif = repararCodificacionTextoHTC(n);
   const base = typeof normalizarSucursalHTC === 'function'
-    ? normalizarSucursalHTC(n)
-    : String(n || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    ? normalizarSucursalHTC(limpioCodif)
+    : limpioCodif.trim().toUpperCase().replace(/\s+/g, ' ');
   if (!base) return '';
   if (/^(LTE VICTORIA|LA VICTORIA)$/.test(base)) return 'LTE LA VICTORIA';
   if (/^(BOSA HOLANDA)$/.test(base)) return 'LTE BOSA HOLANDA';
@@ -23,9 +38,12 @@ const normSuc = (n) => {
   return base;
 };
 
-const normCat = (v, fb = '') => typeof normalizarTextoCatalogoHTC === 'function'
-  ? normalizarTextoCatalogoHTC(v, fb)
-  : (String(v || '').trim().toUpperCase().replace(/\s+/g, ' ') || fb);
+const normCat = (v, fb = '') => {
+  const limpioCodif = repararCodificacionTextoHTC(v);
+  return typeof normalizarTextoCatalogoHTC === 'function'
+    ? normalizarTextoCatalogoHTC(limpioCodif, fb)
+    : (limpioCodif.trim().toUpperCase().replace(/\s+/g, ' ') || fb);
+};
 
 const limpiarClave = (v) => String(v || '').trim().replace(/\.0+$/, '').replace(/\s+/g, '').toUpperCase();
 
@@ -94,12 +112,10 @@ function cambiarTiendaActivaPistoleo(valor) {
   localStorage.setItem('htc_tienda_activa', suc);
   if (!suc) return;
 
-  // Guardar la sesión actual de la sede anterior antes de cambiar
   if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
     guardarSesionPorSede(sesionPistoleo);
   }
 
-  // Cargar la sesión propia de la nueva sede (nunca hereda el inventario de otra sede)
   const sesionGuardadaSede = cargarSesionPorSede(suc);
   if (sesionGuardadaSede && sesionGuardadaSede.items?.length) {
     sesionPistoleo = sesionGuardadaSede;
@@ -191,7 +207,14 @@ function quitarMarcaPluFotoPedida(cod) {
 }
 
 function obtenerCampoFilaLike(cleanObj, posiblesClaves) {
-  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const norm = (s) => repararCodificacionTextoHTC(s)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
   const keys = Object.keys(cleanObj);
   for (const buscada of posiblesClaves) {
     const target = norm(buscada);
@@ -239,7 +262,6 @@ function consolidarSesionesInventarioTotal(base, entrante) {
     return base;
   }
 
-  // REGLA ESTRICTA: Sedes diferentes nunca se consolidan ni mezclan
   const sucBase = normSuc(base.sucursal);
   const sucEntrante = normSuc(entrante.sucursal);
   if (sucBase && sucEntrante && sucBase !== sucEntrante) {
@@ -263,6 +285,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
       const nuevo = {
         ...it,
         codigo: cod,
+        descripcion: repararCodificacionTextoHTC(it.descripcion),
         familia: normCat(it.familia, 'SIN FAMILIA'),
         categoria: normCat(it.categoria, 'SIN CATEGORIA'),
         cantTeorica: serTeo.length || Number(it.cantTeorica || 0),
@@ -371,7 +394,6 @@ function inicializarModuloPistoleo() {
         syncVivoEnCurso = true;
         try {
           const d = await (await fetch(API_URL)).json();
-          // Solo sincronizar en vivo si la nube corresponde exactamente a la misma sede
           if (d.sesionVivo && normSuc(d.sesionVivo.sucursal) === normSuc(sesionPistoleo.sucursal)) {
             fusionarProgresoEnVivo(d.sesionVivo);
             const bdg = document.getElementById('badgeSyncVivoPistoleo');
@@ -479,15 +501,19 @@ function subirYUnirMitadLike() {
       rows.forEach((r) => {
         const clean = Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), v]));
         const entradaRaw = String(obtenerCampoFilaLike(clean, ['Entrada']) || '').trim().toUpperCase();
-        const sucRaw = String(obtenerCampoFilaLike(clean, ['Sucursal']) || '').trim().toUpperCase();
+        const sucRaw = String(obtenerCampoFilaLike(clean, ['Sucursal', 'Tienda', 'Sede', 'Punto de Venta']) || '').trim().toUpperCase();
         if (!sucRaw || sucRaw.includes('REGISTROS') || entradaRaw.includes('REGISTROS')) return;
 
-        const codigo = normalizarClavePistoleo(String(obtenerCampoFilaLike(clean, ['Codigo', 'Codigo Producto']) || '').split('(')[0]);
+        const codigo = normalizarClavePistoleo(
+          String(obtenerCampoFilaLike(clean, ['Código Producto', 'Codigo Producto', 'Codigo', 'PLU']) || '').split('(')[0]
+        );
         const serial = normalizarClavePistoleo(obtenerCampoFilaLike(clean, ['Serial 1', 'Serial', 'Serial1', 'IMEI']));
-        const desc = String(obtenerCampoFilaLike(clean, ['Descripcion', 'Producto']) || '').trim();
+        const desc = repararCodificacionTextoHTC(
+          String(obtenerCampoFilaLike(clean, ['Producto', 'Descripcion', 'Descripción', 'Nombre']) || '').trim()
+        );
         const sucFila = normSuc(sucRaw);
-        const rsFila = normCat(obtenerCampoFilaLike(clean, ['Razon Social', 'Empresa']));
-        const categoria = normCat(obtenerCampoFilaLike(clean, ['Categoria', 'Subcategoria']), 'SIN CATEGORIA');
+        const rsFila = normCat(obtenerCampoFilaLike(clean, ['Razon Social', 'Razón Social', 'Empresa']));
+        const categoria = normCat(obtenerCampoFilaLike(clean, ['Categoria', 'Categoría', 'Subcategoria', 'Subfamilia']), 'SIN CATEGORIA');
         const familia = normCat(obtenerCampoFilaLike(clean, ['Familia']), 'SIN FAMILIA');
 
         if (!rsDetectada && rsFila) rsDetectada = rsFila;
@@ -501,10 +527,10 @@ function subirYUnirMitadLike() {
           vistos.add(`${codigo}|${serial}`);
         }
 
-        const dias = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Antiguedad', 'Dias en inventario']) || 0);
-        const costo = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Costo de compra']) || 0);
+        const dias = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Dias en inventario', 'Días en inventario', 'Antiguedad', 'Antigüedad']) || 0);
+        const costo = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Costo de compra', 'Costo']) || 0);
         const estadoExcel = String(obtenerCampoFilaLike(clean, ['Novedades(estado)', 'Estado']) || '').trim();
-        const obsExcel = String(obtenerCampoFilaLike(clean, ['Observacion']) || '').trim();
+        const obsExcel = String(obtenerCampoFilaLike(clean, ['Observacion', 'Observación']) || '').trim();
         const cantFila = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Existencias', 'Existencia', 'Cantidad']) || 1) || 1;
 
         if (!mapa[codigo]) {
@@ -550,7 +576,6 @@ function subirYUnirMitadLike() {
         items, sobrantes: [], cruces: []
       };
 
-      // Solo unir si ya existe una sesión guardada de esa MISMA sede
       const sesionPreviaMismaSede = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
         ? sesionPistoleo
         : cargarSesionPorSede(sucursalFinal);
@@ -559,7 +584,6 @@ function subirYUnirMitadLike() {
         sesionNueva = consolidarSesionesInventarioTotal(sesionPreviaMismaSede, sesionNueva);
       }
 
-      // Apertura inmediata local y respaldo exclusivo por sede
       sesionPistoleo = sesionNueva;
       guardarSesionPistoleoLocal();
       restaurarUIPistoleo();
@@ -568,7 +592,6 @@ function subirYUnirMitadLike() {
       msg.innerText = `✅ Base cargada (${auditorMitad}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}.`;
       enfocarPistola();
 
-      // Sincronizar con la nube SOLO si la nube también tiene esa misma sede
       try {
         const dRem = await (await fetch(API_URL)).json();
         const mismaSedeNube = dRem.sesionVivo && normSuc(dRem.sesionVivo.sucursal) === sucursalFinal;
@@ -1057,7 +1080,6 @@ async function capturarFotoPistoleoLocal(numFoto, inputEl) {
   await aplicarFotoCamaraPistoleo(numFoto, base64);
 }
 
-// Construcción DOM de selectores Familia y Categoría
 function construirBarraFiltrosDOM(todosFaltantes) {
   const wrap = document.createElement('div');
   wrap.className = 'row g-1 mb-2';
