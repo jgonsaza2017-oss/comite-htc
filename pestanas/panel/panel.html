@@ -1,93 +1,333 @@
-<div class="card p-3 mb-3">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-    <div>
-      <h6 class="fw-bold text-primary mb-0">📊 Panel Gerencial y de Auditoría (32 Sedes)</h6>
-      <small class="text-muted" style="font-size: 0.72rem;">Toca cualquier tarjeta KPI o tienda para filtrar el detalle al instante.</small>
-    </div>
-    <div class="d-flex gap-2">
-      <button type="button" class="btn btn-outline-primary btn-sm fw-bold rounded-3" onclick="cargarDatos()">🔄 Actualizar</button>
-      <button type="button" class="btn btn-dark btn-sm fw-bold rounded-3" onclick="exportarPanelCSV()">📥 Exportar</button>
-    </div>
-  </div>
+<style>
+  .audit-glass-shell {
+    position: relative;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .audit-glass-rail {
+    width: 48px;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(99, 102, 241, 0.28);
+    border-radius: 14px;
+    padding: 8px 6px;
+    box-shadow: 0 8px 24px rgba(79, 70, 229, 0.09);
+    z-index: 40;
+  }
+  .audit-glass-rail.abierto {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 245px;
+    padding: 12px;
+    background: #ffffff;
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.26);
+    border: 1.5px solid #6366f1;
+    z-index: 1060;
+  }
+  .audit-glass-rail .solo-abierto {
+    display: none;
+  }
+  .audit-glass-rail.abierto .solo-abierto {
+    display: inline;
+  }
+  .audit-glass-rail.abierto div.solo-abierto {
+    display: block;
+  }
+  .audit-rail-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.22);
+    z-index: 1050;
+  }
+  .rail-toggle-btn {
+    width: 100%;
+    height: 34px;
+    border-radius: 9px;
+    border: none;
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+    color: #fff;
+    font-weight: 700;
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    margin-bottom: 8px;
+  }
+  .rail-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: #4f46e5;
+    text-transform: uppercase;
+    margin: 6px 0 3px;
+  }
+  .rail-select {
+    width: 100%;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #1e293b;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 5px 8px;
+    margin-bottom: 6px;
+  }
+  .rail-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    margin-bottom: 4px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .rail-item > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .audit-glass-rail:not(.abierto) .rail-item {
+    justify-content: center;
+    padding: 7px 0;
+  }
+  .rail-item:hover {
+    background: rgba(99, 102, 241, 0.08);
+    color: #4f46e5;
+  }
+  .rail-item.activo {
+    background: rgba(79, 70, 229, 0.12);
+    border-color: rgba(79, 70, 229, 0.35);
+    color: #4338ca;
+    font-weight: 700;
+  }
+  .rail-pill {
+    background: #e2e8f0;
+    color: #1e293b;
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .rail-item.activo .rail-pill {
+    background: #4f46e5;
+    color: #ffffff;
+  }
+  .panel-kpi-glass {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(203, 213, 225, 0.8);
+    border-radius: 12px;
+    padding: 9px 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .panel-kpi-glass:hover {
+    border-color: #6366f1;
+    transform: translateY(-1px);
+  }
+  .panel-kpi-glass.activo {
+    border: 2px solid #4f46e5;
+    background: #eef2ff;
+  }
+  .tabla-panel-pulida th {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #475569;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .tabla-panel-pulida td {
+    font-size: 11.5px;
+    color: #1e293b;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  @media (max-width: 768px) {
+    .audit-glass-shell { flex-direction: column; }
+    .audit-glass-rail { width: 100%; }
+    .audit-glass-rail.abierto { position: relative; width: 100%; }
+  }
+</style>
 
-  <div class="row g-2 mb-3" id="panelKpisGrid">
-    <div class="col-6 col-md-4">
-      <div class="kpi-card-dash kpi-navy" id="kpiCard_todos" onclick="seleccionarFiltroKpiPanel('todos')">
-        <small class="fw-bold d-block opacity-75" style="font-size: 0.68rem;">LOTES EN COMITÉ</small>
-        <div class="fw-bold fs-4" id="dashTotalLotes">0</div>
-        <small style="font-size: 0.68rem;" id="dashTotalCosto">$0</small>
-      </div>
-    </div>
-    <div class="col-6 col-md-4">
-      <div class="kpi-card-dash kpi-green" id="kpiCard_aprobados" onclick="seleccionarFiltroKpiPanel('aprobados')">
-        <small class="fw-bold d-block opacity-75" style="font-size: 0.68rem;">APROBADOS 4/4</small>
-        <div class="fw-bold fs-4" id="dashAprobados">0</div>
-        <small style="font-size: 0.68rem;">Decisión completa</small>
-      </div>
-    </div>
-    <div class="col-6 col-md-4">
-      <div class="kpi-card-dash kpi-gold" id="kpiCard_pendientes" onclick="seleccionarFiltroKpiPanel('pendientes')">
-        <small class="fw-bold d-block opacity-75" style="font-size: 0.68rem;">PENDIENTES VOTO</small>
-        <div class="fw-bold fs-4" id="dashPendientes">0</div>
-        <small style="font-size: 0.68rem;">Faltan firmas/votos</small>
-      </div>
-    </div>
-    <div class="col-6 col-md-4">
-      <div class="kpi-card-dash kpi-red" id="kpiCard_faltantes" onclick="seleccionarFiltroKpiPanel('faltantes')">
-        <small class="fw-bold d-block opacity-75" style="font-size: 0.68rem;">FALTANTES COBRO</small>
-        <div class="fw-bold fs-4" id="dashFaltantesValor">$0</div>
-        <small style="font-size: 0.68rem;" id="dashFaltantesCant">0 und.</small>
-      </div>
-    </div>
-    <div class="col-6 col-md-4">
-      <div class="kpi-card-dash kpi-navy" id="kpiCard_sobrantes" onclick="seleccionarFiltroKpiPanel('sobrantes')">
-        <small class="fw-bold d-block opacity-75" style="font-size: 0.68rem;">SOBRANTES TIENDA</small>
-        <div class="fw-bold fs-4" id="dashSobrantesCant">0</div>
-        <small style="font-size: 0.68rem;" id="dashSobrantesValor">$0</small>
-      </div>
-    </div>
-    <div class="col-6 col-md-4">
-      <div class="kpi-card-dash kpi-green" id="kpiCard_sinfotos" onclick="seleccionarFiltroKpiPanel('sinfotos')">
-        <small class="fw-bold d-block opacity-75" style="font-size: 0.68rem;">SIN EVIDENCIA FOTO</small>
-        <div class="fw-bold fs-4" id="dashSinFotos">0</div>
-        <small style="font-size: 0.68rem;">Lotes sin 2 fotos</small>
-      </div>
-    </div>
-  </div>
+<div id="backdropRailPanel" class="audit-rail-backdrop d-none" onclick="toggleRailPanel(false)"></div>
 
-  <div class="mb-3">
-    <label class="form-label small fw-bold text-muted mb-1">Filtrar por Sede / Tienda:</label>
-    <div id="panelTiendasTabs" class="row g-2"></div>
-  </div>
+<div class="audit-glass-shell mb-3">
+  <!-- Barra lateral flotante (superpuesta al abrirse, compacta al cerrarse) -->
+  <aside id="railLateralPanel" class="audit-glass-rail">
+    <button type="button" class="rail-toggle-btn" onclick="toggleRailPanel()" title="Desplegar o esconder filtros">
+      <span>☰</span>
+      <span class="solo-abierto">Filtros &amp; Vistas</span>
+    </button>
 
-  <div class="row g-3 mb-3">
-    <div class="col-12 col-md-6">
-      <div class="border rounded-4 p-2 bg-light">
-        <small class="fw-bold text-dark d-block mb-1">Decisiones del Comité</small>
-        <canvas id="chartDecisiones" height="170"></canvas>
+    <div class="solo-abierto">
+      <div class="rail-lbl">Sede / Tienda (33)</div>
+      <select id="selTiendaPanelDock" class="rail-select" onchange="seleccionarTiendaPanel(this.value)">
+        <option value="TODAS">🌐 Todas las Sedes (33)</option>
+      </select>
+
+      <div class="rail-lbl">Categoría</div>
+      <select id="selCategoriaPanelDock" class="rail-select" onchange="seleccionarCategoriaPanel(this.value)">
+        <option value="TODAS">Todas las Categorías</option>
+      </select>
+
+      <div class="rail-lbl">Tipo de Hallazgo</div>
+    </div>
+
+    <button type="button" class="rail-item activo" id="dockBtn_resumen" onclick="seleccionarVistaPanel('resumen')" title="Resumen & Costos">
+      <span>📊 <span class="solo-abierto">Resumen</span></span>
+      <span class="rail-pill solo-abierto" id="dockCount_resumen">33</span>
+    </button>
+    <button type="button" class="rail-item" id="dockBtn_faltantes" onclick="seleccionarVistaPanel('faltantes')" title="Faltantes Cobro">
+      <span>🚨 <span class="solo-abierto">Faltantes</span></span>
+      <span class="rail-pill solo-abierto" id="dockCount_faltantes">0</span>
+    </button>
+    <button type="button" class="rail-item" id="dockBtn_bajas" onclick="seleccionarVistaPanel('bajas')" title="Bajas">
+      <span>🗑️ <span class="solo-abierto">Bajas</span></span>
+      <span class="rail-pill solo-abierto" id="dockCount_bajas">0</span>
+    </button>
+    <button type="button" class="rail-item" id="dockBtn_obsolescencia" onclick="seleccionarVistaPanel('obsolescencia')" title="Obsolescencia ≥120d">
+      <span>📦 <span class="solo-abierto">Obs. &ge;120d</span></span>
+      <span class="rail-pill solo-abierto" id="dockCount_obsolescencia">0</span>
+    </button>
+    <button type="button" class="rail-item" id="dockBtn_sobrantes" onclick="seleccionarVistaPanel('sobrantes')" title="Sobrantes">
+      <span>➕ <span class="solo-abierto">Sobrantes</span></span>
+      <span class="rail-pill solo-abierto" id="dockCount_sobrantes">0</span>
+    </button>
+    <button type="button" class="rail-item" id="dockBtn_visitas" onclick="seleccionarVistaPanel('visitas')" title="Visitas & Cumplimiento">
+      <span>📅 <span class="solo-abierto">Visitas</span></span>
+      <span class="rail-pill solo-abierto" id="dockCount_visitas">0/33</span>
+    </button>
+
+    <div class="solo-abierto pt-2 mt-2 border-top">
+      <div class="d-grid gap-1">
+        <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-3" style="font-size:11.5px;" onclick="cargarDatos(); toggleRailPanel(false);">
+          🔄 Actualizar Datos
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold rounded-3" style="font-size:11.5px;" onclick="exportarPanelCSV(); toggleRailPanel(false);">
+          📥 Exportar CSV
+        </button>
       </div>
     </div>
-    <div class="col-12 col-md-6">
-      <div class="border rounded-4 p-2 bg-light">
-        <small class="fw-bold text-dark d-block mb-1">Valor por Sede (Comité vs Faltantes)</small>
-        <canvas id="chartSedes" height="170"></canvas>
+  </aside>
+
+  <!-- Contenido Principal -->
+  <main class="flex-grow-1" style="min-width: 0;">
+    <!-- 4 KPIs Separados: Costo Teórico, Faltantes, Bajas y Obsolescencia -->
+    <div class="row g-2 mb-2">
+      <div class="col-6 col-xl-3">
+        <div class="panel-kpi-glass" id="kpiCard_resumen" onclick="seleccionarVistaPanel('resumen')">
+          <div class="text-muted fw-bold" style="font-size: 10px;">💰 COSTO TEÓRICO (LIKE)</div>
+          <div class="fw-bold text-dark" style="font-size: 16px;" id="dashCostoTeoricoTotal">$0</div>
+          <div class="text-success fw-semibold" style="font-size: 10.5px;" id="dashCostoFisicoSub">Físico: $0 (0%)</div>
+        </div>
+      </div>
+      <div class="col-6 col-xl-3">
+        <div class="panel-kpi-glass" id="kpiCard_faltantes" onclick="seleccionarVistaPanel('faltantes')">
+          <div class="text-danger fw-bold" style="font-size: 10px;">🚨 FALTANTES COBRO</div>
+          <div class="fw-bold text-danger" style="font-size: 16px;" id="dashFaltantesValor">$0</div>
+          <div class="text-muted fw-semibold" style="font-size: 10.5px;" id="dashFaltantesCant">0 und. pendientes</div>
+        </div>
+      </div>
+      <div class="col-6 col-xl-3">
+        <div class="panel-kpi-glass" id="kpiCard_bajas" onclick="seleccionarVistaPanel('bajas')">
+          <div class="text-dark fw-bold" style="font-size: 10px;">🗑️ BAJAS</div>
+          <div class="fw-bold text-dark" style="font-size: 16px;" id="dashBajasValor">$0</div>
+          <div class="text-muted fw-semibold" style="font-size: 10.5px;" id="dashBajasSub">0 lotes · 0 und.</div>
+        </div>
+      </div>
+      <div class="col-6 col-xl-3">
+        <div class="panel-kpi-glass" id="kpiCard_obsolescencia" onclick="seleccionarVistaPanel('obsolescencia')">
+          <div class="fw-bold" style="font-size: 10px; color:#d97706;">📦 OBSOLESCENCIA &ge;120D</div>
+          <div class="fw-bold" style="font-size: 16px; color:#b45309;" id="dashObsValor">$0</div>
+          <div class="text-muted fw-semibold" style="font-size: 10.5px;" id="dashObsSub">0 lotes · 0 und.</div>
+        </div>
       </div>
     </div>
-  </div>
 
-  <div id="panelDetalleFiltro" class="table-responsive border rounded-4 p-2 bg-white">
-    <table class="table table-sm table-hover align-middle mb-0 small" id="tablaPanelDetalle">
-      <thead class="table-light">
-        <tr>
-          <th>Sede</th>
-          <th>Código / Ref</th>
-          <th>Producto</th>
-          <th class="text-end">Cant.</th>
-          <th class="text-end">Valor</th>
-          <th>Estado / Votos</th>
-        </tr>
-      </thead>
-      <tbody id="cuerpoTablaPanel"></tbody>
-    </table>
-  </div>
+    <!-- Barra Superior Compacta con Cumplimiento de Visitas Encima -->
+    <div class="card p-2 mb-2 border-0 shadow-sm" style="background: rgba(255,255,255,0.9);">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-1">
+          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" style="font-size:11px;" onclick="toggleRailPanel()">
+            ☰ Filtros
+          </button>
+          <span class="badge bg-primary py-1 px-2" style="font-size:10.5px;" id="lblVistaPanelActiva">📊 RESUMEN</span>
+          <span class="badge bg-light text-dark border py-1 px-2" style="font-size:10.5px;" id="lblFiltroContextoPanel">Todas las Sedes · Todas las Categorías</span>
+          <button type="button" class="btn btn-sm py-0 px-2 fw-semibold rounded-pill" style="font-size:10.5px;background:#eef2ff;color:#4f46e5;border:1px solid #c7d2fe;" onclick="seleccionarVistaPanel('visitas')">
+            📅 Visitas: <strong id="dashCumplimientoVisitas">0 / 33</strong> (<span id="dashCumplimientoPct">0%</span>)
+          </button>
+        </div>
+        <div class="d-flex gap-1" style="min-width: 220px;">
+          <input type="text" id="inputBuscarPanel" class="form-control form-control-sm" style="font-size:11.5px;" placeholder="Buscar PLU, serial o producto..." oninput="renderDashboard()">
+          <button type="button" class="btn btn-outline-secondary btn-sm" style="font-size:11px;" onclick="limpiarFiltrosPanel()">Limpiar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Categorías con Más Faltantes -->
+    <div id="bloqueTopCategoriasPanel" class="card p-3 mb-2 border-0 shadow-sm" style="background: rgba(255,255,255,0.9);">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="fw-bold text-dark" style="font-size: 12px;">📉 Top Categorías con Mayor Faltante</span>
+        <small class="text-muted" style="font-size: 10.5px;">Toca una barra para filtrar</small>
+      </div>
+      <div id="contenedorBarrasCategoriasPanel"></div>
+    </div>
+
+    <!-- Cronograma y Cumplimiento de Visitas (33 Sedes) -->
+    <div id="bloqueVisitasSedesPanel" class="card p-3 mb-2 border-0 shadow-sm d-none" style="background: rgba(255,255,255,0.9);">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <span class="fw-bold text-dark" style="font-size: 12px;">📅 Cumplimiento y Fechas de Visita (33 Sedes)</span>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size:10.5px;" id="badgeResumenVisitas">0 visitadas · 33 pendientes</span>
+      </div>
+      <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+        <table class="table table-sm table-hover align-middle mb-0 tabla-panel-pulida">
+          <thead class="table-light sticky-top">
+            <tr>
+              <th>Sede</th>
+              <th>Estado</th>
+              <th>Fecha Visita</th>
+              <th class="text-end">Costo LIKE</th>
+              <th class="text-end">Faltantes ($)</th>
+            </tr>
+          </thead>
+          <tbody id="cuerpoTablaVisitas33"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tabla de Detalle Pulida -->
+    <div id="bloqueTablaDetallePanel" class="card p-2 border-0 shadow-sm" style="background: rgba(255,255,255,0.94);">
+      <div class="table-responsive" style="max-height: 430px; overflow-y: auto;">
+        <table class="table table-sm table-hover align-middle mb-0 tabla-panel-pulida" id="tablaPanelDetalle">
+          <thead class="table-light sticky-top">
+            <tr>
+              <th>Tipo</th>
+              <th>Sede</th>
+              <th>Categoría</th>
+              <th>PLU / Serial</th>
+              <th>Producto</th>
+              <th class="text-end">Cant.</th>
+              <th class="text-end">Valor</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="cuerpoTablaPanel"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
 </div>
