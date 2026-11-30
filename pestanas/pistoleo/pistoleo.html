@@ -4,7 +4,7 @@
     <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="reiniciarSesionPistoleo()">REINICIAR SESIÓN</button>
   </div>
   <p class="small text-muted mb-2" id="descPistoleoDias">
-    1. ELIGE <strong>LÍDER</strong> (CONSOLIDA, CRUZA Y EXPORTA) O <strong>AUDITOR 1 / 2 / 3</strong>. 2. CARGA EL EXCEL Y TOCA <strong>SUBIR Y UNIR MITADES</strong> PARA INICIAR Y SINCRONIZAR.
+1. ELIGE <strong>LÍDER</strong> (CONSOLIDA, CRUZA Y EXPORTA) O <strong>AUDITOR 1 / 2 / 3</strong>. 2. CARGA EL EXCEL Y TOCA <strong>SUBIR Y UNIR MITADES</strong> PARA INICIAR Y SINCRONIZAR.
   </p>
   <div class="row g-2 align-items-end">
     <div class="col-12 col-md-2">
@@ -16,15 +16,26 @@
         <option value="AUDITOR 3">AUDITOR 3</option>
       </select>
     </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-bold mb-1">Razón Social</label>
+      <select id="selRazonSocialPistoleo" class="form-select form-select-sm fw-bold" onchange="cambiarRazonSocialPistoleo(this.value)">
+        <option value="">Auto / Todas</option>
+        <option value="CREDILIGHT">CREDILIGHT</option>
+        <option value="HOGAR Y CREDITO">HOGAR Y CREDITO</option>
+        <option value="LTE COLOMBIA">LTE COLOMBIA</option>
+        <option value="TECNOLOGIA Y CREDITO">TECNOLOGIA Y CREDITO</option>
+      </select>
+    </div>
     <div class="col-12 col-md-4">
       <label class="form-label small fw-bold mb-1">Tu mitad Excel (.xls / .xlsx)</label>
       <input type="file" id="inputExcelLike" accept=".xlsx,.xls,.csv" class="form-control form-control-sm">
     </div>
-    <div class="col-12 col-md-2">
+    <div class="col-12 col-md-3">
       <label class="form-label small fw-bold mb-1">Tienda</label>
-      <input type="text" id="txtTiendaPistoleo" class="form-control form-control-sm" placeholder="Ej. LTE VICTORIA">
+      <input type="text" id="txtTiendaPistoleo" class="form-control form-control-sm" placeholder="Ej. LTE LA VICTORIA"
+        onblur="this.value = typeof normalizarSucursalHTC === 'function' ? normalizarSucursalHTC(this.value) : this.value.toUpperCase()">
     </div>
-    <div class="col-12 col-md-4">
+    <div class="col-12">
       <button type="button" class="btn btn-success btn-sm w-100 fw-bold rounded-3" onclick="subirYUnirMitadLike()">📡 Subir y Unir Mitades</button>
     </div>
   </div>
@@ -36,6 +47,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="badge bg-dark py-2 px-3 rounded-pill" id="badgeTiendaPistoleo">TIENDA: -</span>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle py-1 px-2 rounded-pill" id="badgeRazonSocialPistoleo" style="font-size: 0.68rem;">🏢 RAZÓN SOCIAL: -</span>
         <span class="badge bg-success-subtle text-success border border-success py-1 px-2 rounded-pill" id="badgeSyncVivoPistoleo" style="font-size: 0.68rem;">🟢 En vivo</span>
         <button type="button" id="btnSincronizarLider" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold rounded-pill" style="font-size: 0.72rem;" onclick="sincronizarYRefrescarLider()">
           🔄 Consolidar / Refrescar
@@ -73,6 +85,29 @@
 
     <div id="alertaUltimoPistoleo" class="alert alert-secondary small fw-bold mb-0 py-2 rounded-3">
       Listo para recibir disparos del lector o cámara...
+    </div>
+  </div>
+
+  <!-- Semáforo por Familia y Categoría -->
+  <div class="card p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+      <div>
+        <h6 class="fw-bold mb-0 small">🚦 Semáforo de Avance por Familia y Categoría</h6>
+        <small class="text-muted" style="font-size: 0.72rem;">Verde = 100% cuadrado · Rojo = Faltan unidades (toca para filtrar y ver PLU y seriales)</small>
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 rounded-pill fw-bold" style="font-size: 0.7rem;" onclick="limpiarFiltrosSemaforoPistoleo()">
+        Ver todos los filtros
+      </button>
+    </div>
+
+    <div class="mb-2">
+      <div class="small fw-bold text-muted mb-1" style="font-size: 0.7rem;">FAMILIAS</div>
+      <div id="semaforoFamiliasPistoleo" class="d-flex flex-wrap gap-1"></div>
+    </div>
+
+    <div>
+      <div class="small fw-bold text-muted mb-1" style="font-size: 0.7rem;">CATEGORÍAS (REGULAR Y FC)</div>
+      <div id="semaforoCategoriasPistoleo" class="d-flex flex-wrap gap-1"></div>
     </div>
   </div>
 
@@ -204,7 +239,10 @@
     </div>
     <div id="contenedorBuscadorPistoleados" class="mb-2"></div>
 
-    <div id="contenedorSublistaPistoleo" style="max-height: 290px; overflow-y: auto;" class="border rounded-3 p-2 bg-light mb-3"></div>
+    <div id="contenedorSublistaPistoleo" style="max-height: 290px; overflow-y: auto;" class="border rounded-3 p-2 bg-light mb-2"></div>
+
+    <!-- Desglose de PLU y Seriales (Verde = Pistoleado · Rojo = Falta) -->
+    <div id="contenedorDesglosePluSeriales" class="mb-3"></div>
 
     <div class="row g-2">
       <div class="col-6">

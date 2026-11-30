@@ -1,5 +1,6 @@
 let loteFotosSeleccionado = null;
 let fotoAuditoriaBase64 = { 1: '', 2: '' };
+let filtroEstadoFotos = 'PENDIENTES'; // 'PENDIENTES' | 'TODOS' | 'COMPLETOS'
 
 function obtenerListaSerialesFoto(item) {
   if (!item) return [];
@@ -56,7 +57,39 @@ function poblarSucursalesFotos() {
   sel.innerHTML = '<option value="TODAS">Todas las sedes</option>' +
     sedes.map(s => `<option value="${s}">${s}</option>`).join('');
 
-  if (sedes.includes(anterior)) sel.value = anterior;
+  if (sedes.includes(anterior)) {
+    sel.value = anterior;
+  } else if (anterior === 'TODAS' && sedes.includes('LTE LA VICTORIA')) {
+    sel.value = 'LTE LA VICTORIA';
+  }
+}
+
+function cambiarFiltroEstadoFotos(nuevoEstado) {
+  filtroEstadoFotos = nuevoEstado;
+  renderTablaFotos();
+}
+
+function obtenerLotesFotosFiltrados() {
+  const sede = document.getElementById('selSucursalFotos')?.value || 'TODAS';
+  const q = (document.getElementById('txtBuscarFotos')?.value || '').trim().toLowerCase();
+
+  return listaComite.filter(x => {
+    const suc = String(x.sucursal || '').trim().toUpperCase();
+    if (sede !== 'TODAS' && suc !== sede) return false;
+
+    const tiene1 = Boolean(x.foto1);
+    const tiene2 = Boolean(x.foto2);
+    const completas = tiene1 && tiene2;
+
+    if (filtroEstadoFotos === 'PENDIENTES' && completas) return false;
+    if (filtroEstadoFotos === 'COMPLETOS' && !completas) return false;
+
+    if (q) {
+      const texto = `${x.codigo || ''} ${x.descripcion || ''} ${suc} ${x.seriales || ''}`.toLowerCase();
+      if (!texto.includes(q)) return false;
+    }
+    return true;
+  });
 }
 
 function renderTablaFotos() {
@@ -65,32 +98,47 @@ function renderTablaFotos() {
   if (!cont) return;
 
   const sede = document.getElementById('selSucursalFotos')?.value || 'TODAS';
-  const q = (document.getElementById('txtBuscarFotos')?.value || '').trim().toLowerCase();
+  const baseSede = listaComite.filter(x => sede === 'TODAS' || String(x.sucursal || '').trim().toUpperCase() === sede);
+  const pendientesCount = baseSede.filter(x => !(Boolean(x.foto1) && Boolean(x.foto2))).length;
+  const completosCount = baseSede.length - pendientesCount;
 
-  const filtrados = listaComite.filter(x => {
-    const suc = String(x.sucursal || '').trim().toUpperCase();
-    if (sede !== 'TODAS' && suc !== sede) return false;
-    if (q) {
-      const texto = `${x.codigo || ''} ${x.descripcion || ''} ${suc}`.toLowerCase();
-      if (!texto.includes(q)) return false;
-    }
-    return true;
-  });
+  const barraFiltroHtml = `
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 p-2 rounded-3 bg-light border">
+      <div class="btn-group btn-group-sm" role="group">
+        <button type="button" class="btn ${filtroEstadoFotos === 'PENDIENTES' ? 'btn-warning fw-bold' : 'btn-outline-secondary'}" onclick="cambiarFiltroEstadoFotos('PENDIENTES')">
+          ⚠️ Sin foto / Incompletos (${pendientesCount})
+        </button>
+        <button type="button" class="btn ${filtroEstadoFotos === 'COMPLETOS' ? 'btn-success fw-bold' : 'btn-outline-secondary'}" onclick="cambiarFiltroEstadoFotos('COMPLETOS')">
+          ✅ Completos (${completosCount})
+        </button>
+        <button type="button" class="btn ${filtroEstadoFotos === 'TODOS' ? 'btn-dark fw-bold' : 'btn-outline-secondary'}" onclick="cambiarFiltroEstadoFotos('TODOS')">
+          Todos (${baseSede.length})
+        </button>
+      </div>
+      <small class="text-muted fw-semibold">Sede: ${sede}</small>
+    </div>
+  `;
+
+  const filtrados = obtenerLotesFotosFiltrados();
 
   if (!filtrados.length) {
-    cont.innerHTML = '<div class="text-center text-muted small py-3">No hay lotes disponibles para cargar fotos.</div>';
+    cont.innerHTML = barraFiltroHtml + '<div class="text-center text-muted small py-3">No hay lotes en este filtro.</div>';
     return;
   }
 
-  cont.innerHTML = filtrados.map((item, idx) => {
+  cont.innerHTML = barraFiltroHtml + filtrados.map((item, idx) => {
     const tiene1 = Boolean(item.foto1);
     const tiene2 = Boolean(item.foto2);
     const estadoBadge = (tiene1 && tiene2)
       ? '<span class="badge bg-success">2/2 Fotos</span>'
       : `<span class="badge bg-warning text-dark">${(tiene1 ? 1 : 0) + (tiene2 ? 1 : 0)}/2 Fotos</span>`;
 
+    const seleccionado = loteFotosSeleccionado &&
+      loteFotosSeleccionado.codigo === item.codigo &&
+      loteFotosSeleccionado.sucursal === item.sucursal;
+
     return `
-      <div class="lote-item ${loteFotosSeleccionado && loteFotosSeleccionado.codigo === item.codigo && loteFotosSeleccionado.sucursal === item.sucursal ? 'seleccionado' : ''}" onclick="seleccionarLoteFotos(${idx})">
+      <div class="lote-item ${seleccionado ? 'seleccionado' : ''}" onclick="seleccionarLoteFotos(${idx})">
         <div class="d-flex justify-content-between align-items-center gap-2">
           <div>
             <span class="badge bg-dark">${item.codigo || 'SIN-COD'}</span>
@@ -105,19 +153,7 @@ function renderTablaFotos() {
 }
 
 function seleccionarLoteFotos(idx) {
-  const sede = document.getElementById('selSucursalFotos')?.value || 'TODAS';
-  const q = (document.getElementById('txtBuscarFotos')?.value || '').trim().toLowerCase();
-
-  const filtrados = listaComite.filter(x => {
-    const suc = String(x.sucursal || '').trim().toUpperCase();
-    if (sede !== 'TODAS' && suc !== sede) return false;
-    if (q) {
-      const texto = `${x.codigo || ''} ${x.descripcion || ''} ${suc}`.toLowerCase();
-      if (!texto.includes(q)) return false;
-    }
-    return true;
-  });
-
+  const filtrados = obtenerLotesFotosFiltrados();
   const item = filtrados[idx];
   if (!item) return;
 
@@ -177,6 +213,7 @@ async function guardarFotosLoteAuditoria() {
             body: JSON.stringify({
               accion: 'foto',
               fila: loteFotosSeleccionado.fila || loteFotosSeleccionado.rowIndex || '',
+              sucursal: loteFotosSeleccionado.sucursal || '',
               codigo: loteFotosSeleccionado.codigo || '',
               numFoto: num,
               base64Data: fotoAuditoriaBase64[num]
@@ -186,6 +223,12 @@ async function guardarFotosLoteAuditoria() {
       }
     });
 
+    if (!envios.length) {
+      msg.innerText = '⚠️ Toma o selecciona al menos una foto nueva antes de guardar.';
+      btn.disabled = false;
+      return;
+    }
+
     const resultados = await Promise.all(envios);
     let okCount = 0;
     resultados.forEach(({ num, res }) => {
@@ -193,6 +236,7 @@ async function guardarFotosLoteAuditoria() {
         okCount += 1;
         if (res.fotoUrl) {
           loteFotosSeleccionado[`foto${num}`] = normalizarUrlFotoDrive(res.fotoUrl);
+          fotoAuditoriaBase64[num] = '';
         }
       }
     });
