@@ -189,6 +189,7 @@ function guardarSesionPistoleoLocal() {
     sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal);
     localStorage.setItem('htc_sesion_pistoleo', JSON.stringify(sesionPistoleo));
     guardarSesionPorSede(sesionPistoleo);
+    guardarAutoBackupSeguro();
   }
 }
 
@@ -910,11 +911,13 @@ function buscarProductoPistoleado(textoFiltro = '') {
           <strong class="ms-1">${it.descripcion}</strong>
           <div class="text-muted" style="font-size:0.7rem;">Físico: <strong>${it.cantFisica}</strong> / ${it.cantTeorica} · ${it.dias}d</div>
           ${(it.serialesEscaneados || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${it.serialesEscaneados.map(s => {
-            const esBaja = bajaSet.has(normalizarClavePistoleo(s));
+            const sn = normalizarClavePistoleo(s);
+            const esBaja = bajaSet.has(sn);
             const bg = esBaja ? '#fef3c7' : '#ecfdf5';
             const border = esBaja ? '#f59e0b' : '#34d399';
             const color = esBaja ? '#92400e' : '#047857';
-            return `<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:8px;border:1.5px solid ${border};background:${bg};color:${color};font-family:monospace;font-size:11.5px;font-weight:700;">${s} • ${esBaja ? 'BAJA' : '✓ OK'}</span>`;
+            const clk = esBaja ? '' : `onclick="quitarSerialEspecifico('${it.codigo}', '${sn}'); buscarProductoPistoleado(document.getElementById('inputBuscarPistoleado')?.value || '');"`;
+            return `<button type="button" ${clk} title="${esBaja ? '' : 'Clic para quitar este serial'}" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:8px;border:1.5px solid ${border};background:${bg};color:${color};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${esBaja ? 'default' : 'pointer'};">${s} • ${esBaja ? 'BAJA' : '✓ OK'}</button>`;
           }).join('')}</div>` : ''}
         </div>
         <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold" style="font-size:0.7rem;"
@@ -1205,7 +1208,6 @@ function renderizarChipsSerialesPLU(item) {
 
   return `<div style="font-size:11.5px;font-weight:700;color:#1e293b;margin-bottom:6px;">Seriales / IMEI del PLU ${item.codigo} (${teo.length}):</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;">${teo.map(s => {
-      
       const sn = normalizarClavePistoleo(s);
       const esOk = escSet.has(sn), esBaja = bajaSet.has(sn);
       const bg = esBaja ? '#fef3c7' : (esOk ? '#ecfdf5' : '#fef2f2');
@@ -1218,19 +1220,6 @@ function renderizarChipsSerialesPLU(item) {
             ? `onclick="quitarSerialEspecifico('${item.codigo}', '${sn}')"`
             : `onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '${sn}')"`);
       return `<button type="button" ${clk} title="${esOk ? 'Clic para quitar este serial (caja vacía)' : (esBaja ? '' : 'Clic para marcar OK')}" style="padding:4px 10px;border-radius:8px;border:1.5px solid ${bd};background:${bg};color:${cl};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${esBaja ? 'default' : 'pointer'};">${txt}</button>`;
-    }).join('')}</div>`;
-}
-
-  return `<div style="font-size:11.5px;font-weight:700;color:#1e293b;margin-bottom:6px;">Seriales / IMEI del PLU ${item.codigo} (${teo.length}):</div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;">${teo.map(s => {
-      const sn = normalizarClavePistoleo(s);
-      const esOk = escSet.has(sn), esBaja = bajaSet.has(sn);
-      const bg = esBaja ? '#fef3c7' : (esOk ? '#ecfdf5' : '#fef2f2');
-      const bd = esBaja ? '#f59e0b' : (esOk ? '#34d399' : '#f87171');
-      const cl = esBaja ? '#92400e' : (esOk ? '#047857' : '#dc2626');
-      const txt = esBaja ? `${s} • BAJA` : (esOk ? `${s} • ✓ OK` : `${s} • Falta`);
-      const clk = (!esOk && !esBaja) ? `onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '${sn}')"` : '';
-      return `<button type="button" ${clk} style="padding:4px 10px;border-radius:8px;border:1.5px solid ${bd};background:${bg};color:${cl};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${(!esOk && !esBaja) ? 'pointer' : 'default'};">${txt}</button>`;
     }).join('')}</div>`;
 }
 
@@ -1498,6 +1487,7 @@ async function cerrarYEnviarAuditoriaTienda() {
     btn.disabled = false;
   }
 }
+
 function contarUnidadesFisicas(sesion) {
   return (sesion?.items || []).reduce((acc, it) => acc + Number(it.cantFisica || 0), 0);
 }
@@ -1508,7 +1498,7 @@ function guardarAutoBackupSeguro() {
   if (!suc) return;
   const totalFis = contarUnidadesFisicas(sesionPistoleo);
   const totalSob = (sesionPistoleo.sobrantes || []).length;
-  if (totalFis === 0 && totalSob === 0) return; // Nunca pisa un backup bueno con 0
+  if (totalFis === 0 && totalSob === 0) return;
 
   const claveBackup = `htc_autobackup_${suc.replace(/\s+/g, '_')}`;
   const payload = {
@@ -1575,38 +1565,38 @@ function restaurarBackupJSON() {
   };
   inp.click();
 }
- // Recibe el código PLU del producto y el serial exacto que deseas desmarcar
+
 function quitarSerialEspecifico(codigoPlu, serialQuitar) {
-  // 1. Verifica que exista una sesión de pistoleo activa en memoria; si no hay, detiene la función
   if (!sesionPistoleo) return;
 
-  // 2. Normaliza (quita espacios y unifica mayúsculas/minúsculas) tanto el PLU como el serial
   const codNorm = normalizarClavePistoleo(codigoPlu);
   const serNorm = normalizarClavePistoleo(serialQuitar);
 
-  // 3. Busca dentro de la lista de ítems de la tienda el producto que coincide con ese PLU
   const item = (sesionPistoleo.items || []).find(it => normalizarClavePistoleo(it.codigo) === codNorm);
   if (!item) return;
 
-  // 4. Pide confirmación visual para evitar borrar un serial por un toque accidental en pantalla
   if (!confirm(`¿Quitar el serial ${serialQuitar} del conteo físico (caja vacía / no encontrado)?`)) return;
 
-  // 5. Filtra el arreglo de seriales escaneados dejando todos MENOS el serial que indicaste quitar
   if (Array.isArray(item.serialesEscaneados)) {
     item.serialesEscaneados = item.serialesEscaneados.filter(s => normalizarClavePistoleo(s) !== serNorm);
   }
 
-  // 6. Resta 1 unidad al conteo físico del producto (asegurando que nunca baje de 0)
-  item.cantFisica = Math.max(0, Number(item.cantFisica || 0) - 1);
+  serialesDeshechosLocal.add(`${codNorm}|${serNorm}`);
+  item.serialesBaja = (item.serialesBaja || []).filter(s => normalizarClavePistoleo(s) !== serNorm);
+  guardarEstadoDeshacerLocal();
 
-  // 7. Resta también 1 unidad en el registro interno del auditor activo (Auditor 1 o Auditor 2)
+  item.cantFisica = Math.max(0, Number(item.cantFisica || 0) - 1);
+  if (item.cantFisica === 0) {
+    item.fotoSolicitadaPLU = false;
+    quitarMarcaPluFotoPedida(codNorm);
+  }
+
   const auditor = obtenerAuditorActivoPistoleo();
   if (item.fisicoPorAuditor && typeof item.fisicoPorAuditor === 'object') {
     item.fisicoPorAuditor[auditor] = Math.max(0, Number(item.fisicoPorAuditor[auditor] || 0) - 1);
   }
 
-  // 8. Guarda los cambios en localStorage (y dispara el auto-backup seguro), actualiza contadores y redibuja la lista
   guardarSesionPistoleoLocal();
   actualizarKPIsPistoleo();
-  if (typeof renderizarTablaPistoleo === 'function') renderizarTablaPistoleo();
+  enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, serial: serNorm, cantFisica: item.cantFisica });
 }
