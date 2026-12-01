@@ -1480,3 +1480,80 @@ async function cerrarYEnviarAuditoriaTienda() {
     btn.disabled = false;
   }
 }
+function contarUnidadesFisicas(sesion) {
+  return (sesion?.items || []).reduce((acc, it) => acc + Number(it.cantFisica || 0), 0);
+}
+
+function guardarAutoBackupSeguro() {
+  if (!sesionPistoleo) return;
+  const suc = normSuc(sesionPistoleo.sucursal);
+  if (!suc) return;
+  const totalFis = contarUnidadesFisicas(sesionPistoleo);
+  const totalSob = (sesionPistoleo.sobrantes || []).length;
+  if (totalFis === 0 && totalSob === 0) return; // Nunca pisa un backup bueno con 0
+
+  const claveBackup = `htc_autobackup_${suc.replace(/\s+/g, '_')}`;
+  const payload = {
+    fechaBackup: new Date().toISOString(),
+    sucursal: suc,
+    totalFisico: totalFis,
+    totalSobrantes: totalSob,
+    sesion: sesionPistoleo
+  };
+  localStorage.setItem(claveBackup, JSON.stringify(payload));
+}
+
+function descargarBackupJSON() {
+  if (!sesionPistoleo) return alert('No hay una sesión activa para respaldar.');
+  const suc = normSuc(sesionPistoleo.sucursal) || 'TIENDA';
+  const fecha = new Date().toISOString().slice(0, 10);
+  const totalFis = contarUnidadesFisicas(sesionPistoleo);
+  const payload = {
+    app: 'HTC-Auditoria',
+    version: 1,
+    fechaBackup: new Date().toISOString(),
+    sucursal: suc,
+    totalFisico: totalFis,
+    sesion: sesionPistoleo
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `Backup_${suc.replace(/\s+/g, '_')}_${totalFis}und_${fecha}.json`;
+  a.click();
+}
+
+function restaurarBackupJSON() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const file = inp.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const sesionRecuperada = data.sesion || data;
+      if (!sesionRecuperada || !Array.isArray(sesionRecuperada.items)) {
+        return alert('El archivo seleccionado no es un backup válido de auditoría.');
+      }
+      const sucBackup = normSuc(sesionRecuperada.sucursal);
+      const und = contarUnidadesFisicas(sesionRecuperada);
+      if (!confirm(`¿Restaurar backup de ${sucBackup} con ${und} unidades pistoleadas y ${(sesionRecuperada.sobrantes || []).length} sobrantes?`)) {
+        return;
+      }
+      sesionPistoleo = sesionRecuperada;
+      guardarSesionPistoleoLocal();
+      restaurarUIPistoleo();
+      if (typeof poblarSucursales === 'function') poblarSucursales();
+
+      await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ accion: 'iniciar_sesion_vivo', sesion: sesionPistoleo })
+      });
+      alert(`✅ Backup restaurado y sincronizado en la nube: ${und} unidades en ${sucBackup}.`);
+    } catch (err) {
+      alert('Error al leer el archivo de backup: ' + err.message);
+    }
+  };
+  inp.click();
+}
