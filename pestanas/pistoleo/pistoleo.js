@@ -11,6 +11,9 @@ let filtroCategoriaPistoleo = null;
 let html5QrScanner = null;
 let syncVivoEnCurso = false;
 let intervaloSyncPistoleo = null;
+let soloObsolescenciaActivo = localStorage.getItem('htc_solo_obsolescencia') === '1';
+
+const cumpleFiltroModoPistoleo = (it) => !soloObsolescenciaActivo || Number(it.dias || 0) >= MIN_DIAS_COMITE;
 
 const repararCodificacionTextoHTC = (txt) => String(txt || '')
   .replace(/Ã³/g, 'ó')
@@ -434,10 +437,32 @@ function alternarPedirFotos120() {
   enfocarPistola();
 }
 
+function actualizarBotonSoloObsUI() {
+  const btn = document.getElementById('btnModoSoloObs');
+  if (!btn) return;
+  btn.className = soloObsolescenciaActivo
+    ? 'btn btn-warning text-dark btn-sm fw-bold border border-dark'
+    : 'btn btn-outline-dark btn-sm fw-bold';
+  btn.innerHTML = soloObsolescenciaActivo
+    ? `🎯 Solo Obs. &ge;${MIN_DIAS_COMITE}d`
+    : '🌐 Toda la tienda';
+}
+
+function alternarModoSoloObsolescencia() {
+  soloObsolescenciaActivo = !soloObsolescenciaActivo;
+  localStorage.setItem('htc_solo_obsolescencia', soloObsolescenciaActivo ? '1' : '0');
+  actualizarBotonSoloObsUI();
+  if (sesionPistoleo) actualizarKPIsPistoleo();
+  const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
+  if (txtBusq) buscarProductoPistoleado(txtBusq);
+  enfocarPistola();
+}
+
 function aplicarEtiquetasMinDiasPistoleo() {
   const inp = document.getElementById('inputMinDiasComite');
   if (inp) inp.value = MIN_DIAS_COMITE;
   actualizarBotonFotosUI();
+  actualizarBotonSoloObsUI();
   const badgeAlerta = document.getElementById('badgeAlertaObsDias');
   if (badgeAlerta) badgeAlerta.innerHTML = `⚠️ OBSOLESCENCIA &ge; ${MIN_DIAS_COMITE} DÍAS — TOMA FÍSICA OBLIGATORIA`;
   const lblBtnSub = document.getElementById('lblBtnSubDias');
@@ -457,6 +482,8 @@ function aprobarMinDiasComite() {
     setTimeout(() => { caja.classList.remove('aprobado-flash'); btn.classList.remove('confirmado'); btn.innerText = '✓ Aplicar'; }, 1200);
   }
   if (sesionPistoleo) actualizarKPIsPistoleo();
+  const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
+  if (txtBusq) buscarProductoPistoleado(txtBusq);
   cargarDatos();
   enfocarPistola();
 }
@@ -679,6 +706,8 @@ function fusionarProgresoEnVivo(remoto) {
   if (antes !== firma(sesionPistoleo)) {
     guardarSesionPistoleoLocal();
     actualizarKPIsPistoleo();
+    const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
+    if (txtBusq) buscarProductoPistoleado(txtBusq);
   }
 }
 
@@ -765,6 +794,13 @@ function procesarDisparoPistola(valorRaw) {
     return;
   }
 
+  if (soloObsolescenciaActivo && Number(item.dias || 0) < MIN_DIAS_COMITE) {
+    reproducirBeep('ALERTA');
+    alerta.className = 'alert alert-warning small fw-bold mb-0 py-2 rounded-3';
+    alerta.innerHTML = `🚫 <strong>OMITIDO (${item.dias} días):</strong> <code>${item.codigo}</code> - ${item.descripcion} tiene menos de ${MIN_DIAS_COMITE} días (Modo Solo Obsolescencia activo).`;
+    return;
+  }
+
   if (item.cantFisica >= item.cantTeorica) {
     reproducirBeep('ALERTA');
     alerta.className = 'alert alert-danger small fw-bold mb-0 py-2 rounded-3 d-flex justify-content-between align-items-center gap-2';
@@ -803,6 +839,8 @@ function procesarDisparoPistola(valorRaw) {
 
   guardarSesionPistoleoLocal();
   actualizarKPIsPistoleo();
+  const txtBusqActivo = document.getElementById('inputBuscarPistoleado')?.value || '';
+  if (txtBusqActivo) buscarProductoPistoleado(txtBusqActivo);
   enviarDisparoEnVivo({
     tipo: 'ITEM_OK',
     codigo: item.codigo,
@@ -877,6 +915,8 @@ function deshacerPistoleoCodigo(codigo, serialOpcional = '') {
 
   guardarSesionPistoleoLocal();
   actualizarKPIsPistoleo();
+  const txtBusqActivo = document.getElementById('inputBuscarPistoleado')?.value || '';
+  if (txtBusqActivo) buscarProductoPistoleado(txtBusqActivo);
   enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, serial: serialQuitado, cantFisica: item.cantFisica });
   enfocarPistola();
 }
@@ -889,12 +929,10 @@ function buscarProductoPistoleado(textoFiltro = '') {
   if (!qTexto) { cont.innerHTML = ''; return; }
 
   const encontrados = sesionPistoleo.items.filter(it =>
-    Number(it.cantFisica || 0) > 0 && (
-      normalizarClavePistoleo(it.codigo).includes(qTexto) ||
-      String(it.descripcion || '').toUpperCase().includes(qTexto) ||
-      (it.serialesEscaneados || []).some(s => normalizarClavePistoleo(s).includes(q)) ||
-      (it.serialesTeoricos || []).some(s => normalizarClavePistoleo(s).includes(q))
-    )
+    normalizarClavePistoleo(it.codigo).includes(qTexto) ||
+    String(it.descripcion || '').toUpperCase().includes(qTexto) ||
+    (it.serialesEscaneados || []).some(s => normalizarClavePistoleo(s).includes(q)) ||
+    (it.serialesTeoricos || []).some(s => normalizarClavePistoleo(s).includes(q))
   );
 
   if (!encontrados.length) {
@@ -903,25 +941,25 @@ function buscarProductoPistoleado(textoFiltro = '') {
   }
 
   cont.innerHTML = encontrados.slice(0, 15).map(it => {
-    const bajaSet = new Set((it.serialesBaja || []).map(normalizarClavePistoleo));
+    const faltan = Math.max(0, Number(it.cantTeorica || 0) - Number(it.cantFisica || 0));
+    const badgeColor = faltan === 0 ? 'bg-success' : (Number(it.cantFisica || 0) > 0 ? 'bg-warning text-dark' : 'bg-danger');
+    const esObs = Number(it.dias || 0) >= MIN_DIAS_COMITE;
+    const avisoModo = (soloObsolescenciaActivo && !esObs)
+      ? `<span class="badge bg-secondary ms-1">Fuera de corte (&lt;${MIN_DIAS_COMITE}d)</span>`
+      : '';
     return `
-      <div class="d-flex justify-content-between align-items-center py-2 px-2 border bg-white rounded-2 mb-1 small gap-2">
-        <div>
-          <span class="badge bg-success">${it.codigo}</span>
-          <strong class="ms-1">${it.descripcion}</strong>
-          <div class="text-muted" style="font-size:0.7rem;">Físico: <strong>${it.cantFisica}</strong> / ${it.cantTeorica} · ${it.dias}d</div>
-          ${(it.serialesEscaneados || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${it.serialesEscaneados.map(s => {
-            const sn = normalizarClavePistoleo(s);
-            const esBaja = bajaSet.has(sn);
-            const bg = esBaja ? '#fef3c7' : '#ecfdf5';
-            const border = esBaja ? '#f59e0b' : '#34d399';
-            const color = esBaja ? '#92400e' : '#047857';
-            const clk = esBaja ? '' : `onclick="quitarSerialEspecifico('${it.codigo}', '${sn}'); buscarProductoPistoleado(document.getElementById('inputBuscarPistoleado')?.value || '');"`;
-            return `<button type="button" ${clk} title="${esBaja ? '' : 'Clic para quitar este serial'}" style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:8px;border:1.5px solid ${border};background:${bg};color:${color};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${esBaja ? 'default' : 'pointer'};">${s} • ${esBaja ? 'BAJA' : '✓ OK'}</button>`;
-          }).join('')}</div>` : ''}
+      <div class="d-flex justify-content-between align-items-start py-2 px-2 border bg-white rounded-2 mb-1 small gap-2">
+        <div class="w-100">
+          <span class="badge ${badgeColor}">${it.codigo}</span>
+          <strong class="ms-1">${it.descripcion}</strong>${avisoModo}
+          <div class="text-muted mb-1" style="font-size:0.72rem;">
+            Físico: <strong>${it.cantFisica}</strong> / ${it.cantTeorica} · 
+            ${faltan > 0 ? `<span class="text-danger fw-bold">Pendientes (faltante): ${faltan}</span>` : '<span class="text-success fw-bold">✓ Completo</span>'} · ${it.dias}d
+          </div>
+          ${renderizarChipsSerialesPLU(it)}
         </div>
-        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold" style="font-size:0.7rem;"
-          onclick="deshacerPistoleoCodigo('${it.codigo}'); buscarProductoPistoleado(document.getElementById('inputBuscarPistoleado')?.value || '');">↩ Quitar 1</button>
+        ${Number(it.cantFisica || 0) > 0 ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold flex-shrink-0" style="font-size:0.7rem;"
+          onclick="deshacerPistoleoCodigo('${it.codigo}'); buscarProductoPistoleado(document.getElementById('inputBuscarPistoleado')?.value || '');">↩ Quitar 1</button>` : ''}
       </div>
     `;
   }).join('');
@@ -1167,7 +1205,8 @@ function filtrarPorSemaforo(lista) {
 function actualizarKPIsPistoleo() {
   if (!sesionPistoleo) return;
   let teo = 0, fis = 0, faltUnd = 0, faltVal = 0;
-  sesionPistoleo.items.forEach(it => {
+  const itemsActivos = sesionPistoleo.items.filter(cumpleFiltroModoPistoleo);
+  itemsActivos.forEach(it => {
     teo += it.cantTeorica;
     fis += it.cantFisica;
     const diff = Math.max(0, it.cantTeorica - it.cantFisica);
@@ -1181,13 +1220,13 @@ function actualizarKPIsPistoleo() {
   const sobVal = sesionPistoleo.sobrantes.reduce((a, s) => a + s.valorSobrante, 0);
   const obsItems = sesionPistoleo.items.filter(it => it.cantFisica > 0 && (it.dias >= MIN_DIAS_COMITE || String(it.estado || '').toUpperCase() === 'BAJA' || it.serialesBaja?.length));
 
-  document.getElementById('progresoPistoleoTxt').innerText = `${fis} / ${teo} unidades pistoleadas`;
+  document.getElementById('progresoPistoleoTxt').innerText = `${fis} / ${teo} unidades pistoleadas${soloObsolescenciaActivo ? ` (Solo ≥${MIN_DIAS_COMITE}d)` : ''}`;
   document.getElementById('kpiPistOk').innerText = fis;
   document.getElementById('kpiPistFaltValor').innerText = '$' + Math.round(faltVal).toLocaleString('es-CO');
   document.getElementById('kpiPistFaltCant').innerText = `${faltUnd} und.`;
   document.getElementById('kpiPistSobCant').innerText = sobUnd;
   document.getElementById('kpiPistSobValor').innerText = '$' + Math.round(sobVal).toLocaleString('es-CO');
-  document.getElementById('badgeSubFalt').innerText = sesionPistoleo.items.filter(it => it.cantTeorica > it.cantFisica).length;
+  document.getElementById('badgeSubFalt').innerText = itemsActivos.filter(it => it.cantTeorica > it.cantFisica).length;
   document.getElementById('badgeSubSob').innerText = sesionPistoleo.sobrantes.length;
   document.getElementById('badgeSubObs120').innerText = obsItems.length;
 
@@ -1219,7 +1258,7 @@ function renderizarChipsSerialesPLU(item) {
         : (esOk
             ? `onclick="quitarSerialEspecifico('${item.codigo}', '${sn}')"`
             : `onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '${sn}')"`);
-      return `<button type="button" ${clk} title="${esOk ? 'Clic para quitar este serial (caja vacía)' : (esBaja ? '' : 'Clic para marcar OK')}" style="padding:4px 10px;border-radius:8px;border:1.5px solid ${bd};background:${bg};color:${cl};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${esBaja ? 'default' : 'pointer'};">${txt}</button>`;
+      return `<button type="button" ${clk} title="${esOk ? 'Clic para quitar este serial del inventario' : (esBaja ? '' : 'Clic para marcar OK')}" style="padding:4px 10px;border-radius:8px;border:1.5px solid ${bd};background:${bg};color:${cl};font-family:monospace;font-size:11.5px;font-weight:700;cursor:${esBaja ? 'default' : 'pointer'};">${txt}</button>`;
     }).join('')}</div>`;
 }
 
@@ -1250,7 +1289,7 @@ function mostrarSublistaPistoleo(tipo) {
     : 'btn btn-outline-warning text-dark btn-sm py-1 px-2 fw-bold rounded-pill';
 
   if (tipo === 'FALTANTES') {
-    const todosFaltantes = sesionPistoleo.items.filter(it => it.cantTeorica > it.cantFisica);
+    const todosFaltantes = sesionPistoleo.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica);
     const faltantes = filtrarPorSemaforo(todosFaltantes);
     const filtroLbl = [filtroFamiliaPistoleo, filtroCategoriaPistoleo].filter(Boolean).join(' › ');
     cont.innerHTML = '';
@@ -1341,7 +1380,7 @@ function mostrarSublistaPistoleo(tipo) {
 
 function abrirCruceSobrante(idxSob) {
   const sob = sesionPistoleo?.sobrantes[idxSob];
-  const faltantes = sesionPistoleo?.items.filter(it => it.cantTeorica > it.cantFisica) || [];
+  const faltantes = sesionPistoleo?.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica) || [];
   if (!sob || !faltantes.length) return alert('No hay faltantes pendientes para cruzar.');
 
   document.getElementById('contenedorSublistaPistoleo').innerHTML = `
@@ -1423,7 +1462,7 @@ function exportarActaPistoleoCSV() {
   if (!sesionPistoleo) return;
   const suc = normSuc(sesionPistoleo.sucursal);
   let csv = 'Tipo;Sucursal;Razon_Social;Familia;Categoria;Codigo;Descripcion;Seriales;Teorico;Fisico;Diferencia;Costo_Unit;Valor_Total;Estado_Toma;Observacion\n';
-  sesionPistoleo.items.forEach(it => {
+  sesionPistoleo.items.filter(cumpleFiltroModoPistoleo).forEach(it => {
     const diff = it.cantTeorica - it.cantFisica;
     if (diff > 0) {
       const ser = it.serialesTeoricos.filter(s => !it.serialesEscaneados.includes(s)).join(', ');
@@ -1461,7 +1500,7 @@ async function cerrarYEnviarAuditoriaTienda() {
     }
   } catch (e) {}
 
-  const faltantes = sesionPistoleo.items.filter(it => it.cantTeorica > it.cantFisica).map(it => ({
+  const faltantes = sesionPistoleo.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica).map(it => ({
     codigo: it.codigo, descripcion: it.descripcion, familia: it.familia || '', categoria: it.categoria || '',
     seriales: it.serialesTeoricos.filter(s => !it.serialesEscaneados.includes(s)).join(', '),
     cantTeorica: it.cantTeorica, cantFisica: it.cantFisica, faltante: it.cantTeorica - it.cantFisica,
@@ -1575,7 +1614,7 @@ function quitarSerialEspecifico(codigoPlu, serialQuitar) {
   const item = (sesionPistoleo.items || []).find(it => normalizarClavePistoleo(it.codigo) === codNorm);
   if (!item) return;
 
-  if (!confirm(`¿Quitar el serial ${serialQuitar} del conteo físico (caja vacía / no encontrado)?`)) return;
+  if (!confirm(`¿Desea quitar el serial ${serialQuitar} del inventario ya realizado?`)) return;
 
   if (Array.isArray(item.serialesEscaneados)) {
     item.serialesEscaneados = item.serialesEscaneados.filter(s => normalizarClavePistoleo(s) !== serNorm);
@@ -1598,5 +1637,7 @@ function quitarSerialEspecifico(codigoPlu, serialQuitar) {
 
   guardarSesionPistoleoLocal();
   actualizarKPIsPistoleo();
+  const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
+  if (txtBusq) buscarProductoPistoleado(txtBusq);
   enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, serial: serNorm, cantFisica: item.cantFisica });
 }

@@ -86,7 +86,12 @@
         <span class="badge bg-success-subtle text-success border border-success py-1 px-2 rounded-pill" id="badgeSyncVivoPistoleo" style="font-size: 0.68rem;">🟢 En vivo</span>
         <button type="button" id="btnSincronizarLider" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold rounded-pill" style="font-size: 0.72rem;" onclick="sincronizarYRefrescarLider()">
           🔄 Consolidar / Refrescar
-        </button>
+          </button>
+          <button type="button" id="btnModoSoloObs" class="btn btn-outline-dark btn-sm fw-bold" onclick="alternarModoSoloObsolescencia()" title="Filtra pistola y faltantes solo a productos >= días de obsolescencia">
+          🌐 Toda la tienda
+          </button>
+
+        
 
         <div class="pill-dias-control" id="cajaControlDias">
           <label for="inputMinDiasComite" class="fw-bold text-dark mb-0" style="font-size: 0.72rem;">⏳ Mín. días:</label>
