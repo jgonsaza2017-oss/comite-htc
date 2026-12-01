@@ -1557,3 +1557,38 @@ function restaurarBackupJSON() {
   };
   inp.click();
 }
+ // Recibe el código PLU del producto y el serial exacto que deseas desmarcar
+function quitarSerialEspecifico(codigoPlu, serialQuitar) {
+  // 1. Verifica que exista una sesión de pistoleo activa en memoria; si no hay, detiene la función
+  if (!sesionPistoleo) return;
+
+  // 2. Normaliza (quita espacios y unifica mayúsculas/minúsculas) tanto el PLU como el serial
+  const codNorm = normalizarClavePistoleo(codigoPlu);
+  const serNorm = normalizarClavePistoleo(serialQuitar);
+
+  // 3. Busca dentro de la lista de ítems de la tienda el producto que coincide con ese PLU
+  const item = (sesionPistoleo.items || []).find(it => normalizarClavePistoleo(it.codigo) === codNorm);
+  if (!item) return;
+
+  // 4. Pide confirmación visual para evitar borrar un serial por un toque accidental en pantalla
+  if (!confirm(`¿Quitar el serial ${serialQuitar} del conteo físico (caja vacía / no encontrado)?`)) return;
+
+  // 5. Filtra el arreglo de seriales escaneados dejando todos MENOS el serial que indicaste quitar
+  if (Array.isArray(item.serialesEscaneados)) {
+    item.serialesEscaneados = item.serialesEscaneados.filter(s => normalizarClavePistoleo(s) !== serNorm);
+  }
+
+  // 6. Resta 1 unidad al conteo físico del producto (asegurando que nunca baje de 0)
+  item.cantFisica = Math.max(0, Number(item.cantFisica || 0) - 1);
+
+  // 7. Resta también 1 unidad en el registro interno del auditor activo (Auditor 1 o Auditor 2)
+  const auditor = obtenerAuditorActivoPistoleo();
+  if (item.fisicoPorAuditor && typeof item.fisicoPorAuditor === 'object') {
+    item.fisicoPorAuditor[auditor] = Math.max(0, Number(item.fisicoPorAuditor[auditor] || 0) - 1);
+  }
+
+  // 8. Guarda los cambios en localStorage (y dispara el auto-backup seguro), actualiza contadores y redibuja la lista
+  guardarSesionPistoleoLocal();
+  actualizarKPIsPistoleo();
+  if (typeof renderizarTablaPistoleo === 'function') renderizarTablaPistoleo();
+}
