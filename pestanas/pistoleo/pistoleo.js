@@ -840,9 +840,14 @@ function actualizarObservacionItemPistoleo() {
   actualizarKPIsPistoleo();
 }
 
-const cerrarPanelEvaluacionPistoleo = () => { document.getElementById('panelFotoInmediataPistoleo').classList.add('d-none'); enfocarPistola(); };
+const cerrarPanelEvaluacionPistoleo = () => {
+  cerrarCamaraWebEnVivo();
+  document.getElementById('panelFotoInmediataPistoleo').classList.add('d-none');
+  enfocarPistola();
+};
 
 function cancelarFotoInmediataPistoleo() {
+  cerrarCamaraWebEnVivo();
   if (itemPistoleoFotoActual) {
     const tieneFoto = Boolean((itemPistoleoFotoActual.foto1 && itemPistoleoFotoActual.foto1 !== 'OK') || (itemPistoleoFotoActual.foto2 && itemPistoleoFotoActual.foto2 !== 'OK'));
     if (!tieneFoto) { itemPistoleoFotoActual.fotoSolicitadaPLU = false; quitarMarcaPluFotoPedida(itemPistoleoFotoActual.codigo); }
@@ -1297,4 +1302,96 @@ function restaurarBackupJSON() {
     } catch (err) { alert('Error al leer el backup: ' + err.message); }
   };
   inp.click();
+}
+
+// ============================================================================
+// 10. CÁMARA WEB / USB / CELULAR EN VIVO PARA FOTOS DE PRODUCTO
+// ============================================================================
+let streamCamaraWeb = null;
+let numFotoCamaraWeb = 1;
+
+async function abrirCamaraWebEnVivo(numFoto) {
+  numFotoCamaraWeb = numFoto;
+  const caja = document.getElementById('cajaVideoCamaraWeb');
+  const video = document.getElementById('videoCamaraWeb');
+  if (!caja || !video) return;
+
+  cerrarCamaraWebEnVivo();
+  try {
+    streamCamaraWeb = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = streamCamaraWeb;
+    caja.classList.remove('d-none');
+  } catch (err) {
+    alert('No se pudo abrir la cámara en vivo (' + err.message + '). Usa el botón "Subir / Celular" o revisa el permiso de cámara en el candado del navegador.');
+  }
+}
+
+function cerrarCamaraWebEnVivo() {
+  if (streamCamaraWeb) {
+    streamCamaraWeb.getTracks().forEach(t => t.stop());
+    streamCamaraWeb = null;
+  }
+  const caja = document.getElementById('cajaVideoCamaraWeb');
+  if (caja) caja.classList.add('d-none');
+}
+
+function capturarFrameCamaraWeb() {
+  const video = document.getElementById('videoCamaraWeb');
+  if (!video || !video.videoWidth || !itemPistoleoFotoActual) return;
+
+  const canvas = document.createElement('canvas');
+  const maxW = 640;
+  const escala = Math.min(1, maxW / video.videoWidth);
+  canvas.width = Math.round(video.videoWidth * escala);
+  canvas.height = Math.round(video.videoHeight * escala);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  const base64 = canvas.toDataURL('image/jpeg', 0.62);
+  cerrarCamaraWebEnVivo();
+
+  const numFoto = numFotoCamaraWeb;
+  const itemObjetivo = itemPistoleoFotoActual;
+  itemObjetivo.fotoSolicitadaPLU = true;
+  marcarPluFotoPedida(itemObjetivo.codigo);
+
+  if (numFoto === 1) {
+    itemObjetivo.foto1 = base64;
+    document.getElementById('pImg1').src = base64;
+    irASlideFotoPistoleo(1);
+  } else {
+    itemObjetivo.foto2 = base64;
+    document.getElementById('pImg2').src = base64;
+  }
+
+  guardarSesionPistoleoLocal();
+  actualizarKPIsPistoleo();
+
+  const msgEl = document.getElementById('msgFotoPistoleo');
+  if (msgEl) msgEl.innerText = `☁️ Subiendo Foto ${numFoto} a Drive...`;
+  fetch(API_URL, {
+    method: 'POST',
+    body: JSON.stringify({
+      accion: 'subir_foto_directa',
+      sucursal: normSuc(sesionPistoleo?.sucursal || 'HTC'),
+      codigo: itemObjetivo.codigo,
+      numFoto,
+      base64Data: base64
+    })
+  })
+    .then(r => r.json())
+    .then(res => {
+      if (res?.ok && res.fotoUrl) {
+        const urlFinal = normalizarUrlFotoDrive(res.fotoUrl);
+        if (numFoto === 1) itemObjetivo.foto1 = urlFinal;
+        else itemObjetivo.foto2 = urlFinal;
+        guardarSesionPistoleoLocal();
+        actualizarKPIsPistoleo();
+        enviarDisparoEnVivo({ tipo: 'FOTO_ITEM', codigo: itemObjetivo.codigo, foto1: itemObjetivo.foto1 || '', foto2: itemObjetivo.foto2 || '' });
+        if (msgEl) msgEl.innerText = `✅ Foto ${numFoto} guardada en Drive.`;
+      }
+    })
+    .catch(() => { if (msgEl) msgEl.innerText = `⚠️ Foto ${numFoto} guardada localmente.`; });
 }
