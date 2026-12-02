@@ -1,278 +1,249 @@
-<div class="card p-3 mb-3">
-  <div class="d-flex justify-content-between align-items-center mb-1">
-    <h6 class="fw-bold text-primary mb-0">🎯 AUDITORÍA FÍSICA: MODO OPERACIÓN (LÍDER / AUDITOR 1–3)</h6>
-    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="reiniciarSesionPistoleo()">REINICIAR SESIÓN</button>
+<!-- BLOQUE 1: Carga de Excel LIKE, perfil de auditor y guía desplegable -->
+<div class="card p-3 mb-3 shadow-sm border-0 rounded-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <span class="fw-bold text-dark" style="font-size:0.88rem;">📦 Carga y Unión de Inventario (LIKE)</span>
+    <button class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold rounded-pill" type="button" data-bs-toggle="collapse" data-bs-target="#guiaRapidaCargaPistoleo" style="font-size:0.74rem;">
+      ℹ️ Ver pasos de carga
+    </button>
   </div>
-  <p class="small text-muted mb-2" id="descPistoleoDias">
-    1. ELIGE <strong>LÍDER</strong> (CONSOLIDA, CRUZA Y EXPORTA) O <strong>AUDITOR 1 / 2 / 3</strong>. 2. SELECCIONA LA TIENDA, CARGA EL EXCEL Y TOCA <strong>SUBIR Y UNIR MITADES</strong>.
-  </p>
+
+  <div class="collapse mb-2" id="guiaRapidaCargaPistoleo">
+    <div class="p-2 bg-light border rounded-3 small">
+      <ul class="mb-0 ps-3" style="font-size:0.78rem;">
+        <li><strong>Paso 1 · Perfil:</strong> Elige <strong>LÍDER</strong> (consolida y exporta) o <strong>AUDITOR 1 / 2 / 3</strong>.</li>
+        <li><strong>Paso 2 · Sede y Empresa:</strong> Selecciona <strong>Tienda</strong> y <strong>Razón Social</strong>.</li>
+        <li><strong>Paso 3 · Archivo:</strong> Carga tu Excel (<code>.xls / .xlsx</code>) y toca <strong>Subir y Unir Mitades</strong>.</li>
+      </ul>
+    </div>
+  </div>
+
   <div class="row g-2 align-items-end">
-    <div class="col-12 col-md-2">
+    <div class="col-6 col-md-2">
       <label class="form-label small fw-bold mb-1">AUDITOR</label>
       <select id="selAuditorMitad" class="form-select form-select-sm fw-bold" onchange="cambiarAuditorActivoPistoleo(this.value)">
-        <option value="LÍDER">LÍDER (CONSOLIDA)</option>
-        <option value="AUDITOR 1">AUDITOR 1</option>
+        <option value="LIDER">👑 LÍDER</option>
+        <option value="AUDITOR 1" selected>AUDITOR 1</option>
         <option value="AUDITOR 2">AUDITOR 2</option>
         <option value="AUDITOR 3">AUDITOR 3</option>
       </select>
     </div>
-    <div class="col-12 col-md-3">
+    <div class="col-6 col-md-3">
       <label class="form-label small fw-bold mb-1">Razón Social</label>
       <select id="selRazonSocialPistoleo" class="form-select form-select-sm fw-bold" onchange="cambiarRazonSocialPistoleo(this.value)">
-        <option value="">Auto / Todas</option>
-        <option value="CREDILIGHT">CREDILIGHT</option>
+        <option value="">Detectar del Excel...</option>
         <option value="HOGAR Y CREDITO">HOGAR Y CREDITO</option>
-        <option value="LTE COLOMBIA">LTE COLOMBIA</option>
+        <option value="CREDILITHD">CREDILITHD</option>
         <option value="TECNOLOGIA Y CREDITO">TECNOLOGIA Y CREDITO</option>
+        <option value="LTE">LTE</option>
+        <option value="HTC">HTC</option>
       </select>
     </div>
     <div class="col-12 col-md-4">
       <label class="form-label small fw-bold mb-1">Tu mitad Excel (.xls / .xlsx)</label>
-      <input type="file" id="inputExcelLike" accept=".xlsx,.xls,.csv" class="form-control form-control-sm">
+      <input type="file" id="inputExcelLike" class="form-control form-control-sm" accept=".xls,.xlsx,.csv">
     </div>
     <div class="col-12 col-md-3">
       <label class="form-label small fw-bold mb-1">Tienda</label>
       <select id="txtTiendaPistoleo" class="form-select form-select-sm fw-bold" onchange="cambiarTiendaActivaPistoleo(this.value)">
-        <option value="">-- Seleccionar Tienda --</option>
-        <option value="ALTAVISTA">ALTAVISTA</option>
-        <option value="ANAPOIMA">ANAPOIMA</option>
-        <option value="ARMENIA 2">ARMENIA 2</option>
-        <option value="ATALAYAS 2">ATALAYAS 2</option>
-        <option value="BELLO">BELLO</option>
+        <option value="">Detectar del Excel...</option>
         <option value="BOSA JARDIN">BOSA JARDIN</option>
-        <option value="BUGA">BUGA</option>
-        <option value="CC ATALAYAS">CC ATALAYAS</option>
-        <option value="CC PLAZA DE LAS AMERICAS">CC PLAZA DE LAS AMERICAS</option>
-        <option value="CC TINTAL">CC TINTAL</option>
-        <option value="CENTRO MAYOR">CENTRO MAYOR</option>
-        <option value="CENTRO PORVENIR">CENTRO PORVENIR</option>
-        <option value="CIRCASIA">CIRCASIA</option>
-        <option value="DIANA TURBAY">DIANA TURBAY</option>
-        <option value="EL ENSUEÑO">EL ENSUEÑO</option>
-        <option value="GIRARDOT">GIRARDOT</option>
-        <option value="JUAN REY">JUAN REY</option>
-        <option value="LA GRAN VIA">LA GRAN VIA</option>
-        <option value="LA MESA 2">LA MESA 2</option>
         <option value="LTE BOSA HOLANDA">LTE BOSA HOLANDA</option>
+        <option value="ALTAVISTA">ALTAVISTA</option>
+        <option value="CC PLAZA DE LAS AMERICAS">CC PLAZA DE LAS AMERICAS</option>
         <option value="LTE LA VICTORIA">LTE LA VICTORIA</option>
-        <option value="LUCERO">LUCERO</option>
-        <option value="RESTREPO 2">RESTREPO 2</option>
-        <option value="RESTREPO 3">RESTREPO 3</option>
-        <option value="RIOHACHA">RIOHACHA</option>
-        <option value="SANTA LIBRADA">SANTA LIBRADA</option>
-        <option value="SANTO DOMINGO">SANTO DOMINGO</option>
-        <option value="SIMIJACA">SIMIJACA</option>
-        <option value="SUBA RINCON">SUBA RINCON</option>
-        <option value="TOCAIMA">TOCAIMA</option>
-        <option value="UBATE">UBATE</option>
-        <option value="UNISUR 2">UNISUR 2</option>
-        <option value="YOMASA">YOMASA</option>
-        <option value="ZIPAQUIRA">ZIPAQUIRA</option>
       </select>
     </div>
-    <div class="col-12">
-      <button type="button" class="btn btn-success btn-sm w-100 fw-bold rounded-3" onclick="subirYUnirMitadLike()">📡 Subir y Unir Mitades</button>
-    </div>
   </div>
-  <div id="msgCargaLike" class="small fw-bold text-success mt-2"></div>
+
+  <div class="d-flex flex-wrap gap-2 mt-2 align-items-center">
+    <button type="button" class="btn btn-primary btn-sm fw-bold rounded-pill px-3" onclick="subirYUnirMitadLike()">📡 Subir y Unir Mitades</button>
+    <button type="button" class="btn btn-outline-success btn-sm fw-bold rounded-pill px-3" onclick="unirseASesionVivo()">☁️ Sincronizar Nube</button>
+    <span id="msgCargaLike" class="small fw-bold text-primary"></span>
+  </div>
 </div>
 
+<!-- BLOQUE 2: Zona operativa de conteo -->
 <div id="zonaTrabajoPistoleo" class="d-none">
-  <div class="card p-3 mb-3">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-      <div class="d-flex flex-wrap align-items-center gap-2">
-        <span class="badge bg-dark py-2 px-3 rounded-pill" id="badgeTiendaPistoleo">TIENDA: -</span>
-        <span class="badge bg-primary-subtle text-primary border border-primary-subtle py-1 px-2 rounded-pill" id="badgeRazonSocialPistoleo" style="font-size: 0.68rem;">🏢 RAZÓN SOCIAL: -</span>
-        <span class="badge bg-success-subtle text-success border border-success py-1 px-2 rounded-pill" id="badgeSyncVivoPistoleo" style="font-size: 0.68rem;">🟢 En vivo</span>
-        <button type="button" id="btnSincronizarLider" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold rounded-pill" style="font-size: 0.72rem;" onclick="sincronizarYRefrescarLider()">
-          🔄 Consolidar / Refrescar
-          </button>
-          <button type="button" id="btnModoSoloObs" class="btn btn-outline-dark btn-sm fw-bold" onclick="alternarModoSoloObsolescencia()" title="Filtra pistola y faltantes solo a productos >= días de obsolescencia">
-          🌐 Toda la tienda
-          </button>
-
-        
-
-        <div class="pill-dias-control" id="cajaControlDias">
-          <label for="inputMinDiasComite" class="fw-bold text-dark mb-0" style="font-size: 0.72rem;">⏳ Mín. días:</label>
-          <input type="number" id="inputMinDiasComite" value="120" min="1" max="999"
-            onkeydown="if(event.key==='Enter'){ event.preventDefault(); aprobarMinDiasComite(); }">
-          <button type="button" id="btnAprobarDias" class="btn-aprobar-dias" onclick="aprobarMinDiasComite()">✓ Aplicar</button>
-        </div>
-
-        <button type="button" id="btnToggleFotos120" class="btn-toggle-fotos-estado modo-on" onclick="alternarPedirFotos120()">
-          📸 Fotos &ge;120d: ON
-        </button>
-        <button type="button" id="btnSubObs120" class="btn btn-outline-warning text-dark btn-sm py-1 px-2 fw-bold rounded-pill" style="font-size:0.72rem;" onclick="mostrarSublistaPistoleo('OBS120')">
-          📸 &ge;<span id="lblBtnSubDias">120</span>d (<span id="badgeSubObs120">0</span>)
-        </button>
+  <div class="card p-3 mb-2 shadow-sm border-0 rounded-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <div class="d-flex flex-wrap align-items-center gap-1">
+        <span class="badge bg-dark text-white py-1 px-2 rounded-pill" id="badgeTiendaPistoleo" style="font-size:0.76rem;">🏪 TIENDA · EMPRESA</span>
+        <span class="badge bg-success-subtle text-success border border-success-subtle py-1 px-2 rounded-pill" id="badgeSyncVivoPistoleo" style="font-size:0.72rem;">🟢 Sinc. --:--</span>
       </div>
-      <span class="small fw-bold text-primary" id="progresoPistoleoTxt">0 / 0 unidades pistoleadas</span>
-    </div>
-
-    <div class="row g-2 align-items-center mb-2">
-      <div class="col-8 col-md-9">
-        <input type="text" id="inputPistolaBarcode" class="form-control scanner-input-pro" placeholder="Pistolear código o serial..." onkeydown="if(event.key==='Enter'){ procesarDisparoPistola(this.value); this.value=''; }">
-      </div>
-      <div class="col-4 col-md-3">
-        <button type="button" id="btnToggleCamara" class="btn btn-info text-white fw-bold w-100 py-2 rounded-3" onclick="toggleEscanerCamara()">
-          📷 Escáner
-        </button>
+      <div class="d-flex align-items-center gap-1">
+        <button type="button" id="btnModoSoloObs" class="btn btn-outline-dark btn-sm py-1 px-2 fw-bold rounded-pill" style="font-size:0.75rem;" onclick="alternarModoSoloObsolescencia()">🌐 Toda la tienda</button>
+        <button type="button" class="btn btn-dark btn-sm py-1 px-2 fw-bold rounded-pill" data-bs-toggle="offcanvas" data-bs-target="#offcanvasAjustesPistoleo" style="font-size:0.75rem;">☰ Ajustes</button>
       </div>
     </div>
 
-    <div id="contenedorCamaraQR" class="mb-2 d-none">
-      <div id="readerQR" style="width: 100%; border-radius: 12px; overflow: hidden;"></div>
-      <button type="button" class="btn btn-outline-secondary btn-sm w-100 mt-1" onclick="detenerEscanerCamara()">Cerrar escáner</button>
+    <div class="input-group input-group-lg mb-2">
+      <input type="text" id="inputPistolaBarcode" class="form-control fw-bold rounded-start-pill" placeholder="Pistolear código o serial..." autocomplete="off" onkeydown="if(event.key==='Enter'){ event.preventDefault(); procesarDisparoPistola(this.value); this.value=''; }">
+      <button type="button" class="btn text-white fw-bold px-4 rounded-end-pill" style="background:#7F50FF;" onclick="toggleEscanerCamara()">📷 Escáner</button>
+    </div>
+
+    <div id="contenedorCamaraQR" class="d-none mb-2 p-2 border rounded-3 bg-light text-center">
+      <div id="readerQR" style="max-width:340px;margin:auto;"></div>
+      <button type="button" class="btn btn-outline-danger btn-sm mt-2 fw-bold" onclick="detenerEscanerCamara()">Cerrar cámara</button>
+    </div>
+
+    <div class="mb-2 rounded-pill overflow-hidden" style="height:6px;background:#e2e8f0;">
+      <div id="barraProgresoVisualPistoleo" style="height:100%;width:0%;background:linear-gradient(90deg,#7F50FF 0%,#FF7F50 100%);transition:width 0.35s ease;"></div>
     </div>
 
     <div id="alertaUltimoPistoleo" class="alert alert-secondary small fw-bold mb-0 py-2 rounded-3">
       Listo para recibir disparos del lector o cámara...
     </div>
-  </div>
 
-  <!-- Panel de Foto Inmediata -->
-  <div id="panelFotoInmediataPistoleo" class="card border-warning p-3 mb-3 d-none" style="border-width: 2px;">
-    <div class="d-flex justify-content-between align-items-start mb-2">
-      <div>
-        <span class="badge bg-danger" id="badgeAlertaObsDias">⚠️ OBSOLESCENCIA &ge; 120 DÍAS — TOMA FÍSICA OBLIGATORIA</span>
-        <h6 class="fw-bold text-dark mt-1 mb-0 small" id="pFotoTitulo">-</h6>
-      </div>
-      <button type="button" class="btn-close btn-sm" onclick="cerrarPanelEvaluacionPistoleo()"></button>
-    </div>
-
-    <div class="mb-2">
-      <label class="form-label fw-bold text-uppercase text-muted mb-1" style="font-size: 0.68rem;">1. Selecciona el Estado en la Toma Física:</label>
-      <div class="row g-2">
-        <div class="col-6">
-          <button type="button" id="btnEst_Bueno" class="btn-estado-toma" onclick="seleccionarEstadoToma('Bueno / funcional')">
-            ✅ Bueno / funcional
-            <small>Producto en condiciones normales.</small>
-          </button>
+    <!-- Modal flotante de Fotos y Estado (Encabezado #7F50FF) -->
+    <div id="panelFotoInmediataPistoleo" class="d-none position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-2" style="background:rgba(15,23,42,0.68);z-index:1060;">
+      <div class="card border-2 rounded-4 shadow-lg w-100 bg-white overflow-hidden" style="max-width:680px;max-height:92vh;overflow-y:auto;border-color:#7F50FF !important;">
+        <div class="card-header d-flex justify-content-between align-items-center py-2 px-3" style="background:#7F50FF;border-bottom:2px solid #6838e8;">
+          <div>
+            <span class="badge bg-warning text-dark me-1 fw-bold" id="badgeAlertaObsDias">⚠️ &ge; 120 DÍAS</span>
+            <strong class="text-white small" id="pFotoTitulo">PLU - Descripción</strong>
+          </div>
+          <button type="button" class="btn btn-light text-danger btn-sm py-0 px-2 fw-bold rounded-pill" onclick="cancelarFotoInmediataPistoleo()">✕ Omitir foto</button>
         </div>
-        <div class="col-6">
-          <button type="button" id="btnEst_Novedad" class="btn-estado-toma" onclick="seleccionarEstadoToma('Funcional con novedad')">
-            ⚠️ Funcional con novedad
-            <small>Funciona, con detalles físicos.</small>
-          </button>
-        </div>
-        <div class="col-6">
-          <button type="button" id="btnEst_Baja" class="btn-estado-toma" onclick="seleccionarEstadoToma('Baja')">
-            🗑️ Baja
-            <small>No funcional, dañado o no comercializable.</small>
-          </button>
-        </div>
-        <div class="col-6">
-          <button type="button" id="btnEst_Otro" class="btn-estado-toma" onclick="seleccionarEstadoToma('Otro')">
-            ✏️ Otro (Personalizado)
-            <small>Escribir estado y observación manual.</small>
-          </button>
-        </div>
-      </div>
-    </div>
 
-    <div id="bloqueObsEstandar" class="mb-2">
-      <label class="form-label fw-bold text-uppercase text-muted mb-1" style="font-size: 0.68rem;">2. Observación Estandarizada:</label>
-      <select id="selectObsEstandar" class="form-select form-select-sm fw-semibold mb-1" onchange="actualizarObservacionItemPistoleo()"></select>
-      <input type="text" id="txtObsAdicional" class="form-control form-control-sm" placeholder="Detalle adicional opcional (ej. color, accesorio faltante)..." oninput="actualizarObservacionItemPistoleo()">
-    </div>
+        <div class="card-body p-3 text-dark">
+          <div class="row g-3 align-items-center">
+            <div class="col-12 col-md-5">
+              <div class="border rounded-3 bg-light p-2 text-center">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <span class="badge bg-dark" id="lblSlideFotoActual">📷 Foto 1 de 2</span>
+                  <div class="btn-group btn-group-sm">
+                    <button type="button" id="btnTabFoto1" class="btn btn-dark fw-bold py-0 px-2" onclick="irASlideFotoPistoleo(0)">Foto 1</button>
+                    <button type="button" id="btnTabFoto2" class="btn btn-outline-dark fw-bold py-0 px-2" onclick="irASlideFotoPistoleo(1)">Foto 2</button>
+                  </div>
+                </div>
+                <div id="contenedorSlideFoto1">
+                  <img id="pImg1" src="https://via.placeholder.com/250x180?text=Foto+1" class="d-block w-100 rounded-2 border bg-white" style="height:175px;object-fit:cover;cursor:pointer;" onclick="document.getElementById('inpCamaraFoto1').click()">
+                  <label class="btn btn-primary btn-sm w-100 fw-bold mt-2 mb-0">📸 Tomar Foto 1<input type="file" id="inpCamaraFoto1" accept="image/*" capture="environment" class="d-none" onchange="capturarFotoPistoleoLocal(1, this)"></label>
+                </div>
+                <div id="contenedorSlideFoto2" class="d-none">
+                  <img id="pImg2" src="https://via.placeholder.com/250x180?text=Foto+2" class="d-block w-100 rounded-2 border bg-white" style="height:175px;object-fit:cover;cursor:pointer;" onclick="document.getElementById('inpCamaraFoto2').click()">
+                  <label class="btn btn-primary btn-sm w-100 fw-bold mt-2 mb-0">📸 Tomar Foto 2<input type="file" id="inpCamaraFoto2" accept="image/*" capture="environment" class="d-none" onchange="capturarFotoPistoleoLocal(2, this)"></label>
+                </div>
+              </div>
+              <div id="msgFotoPistoleo" class="small fw-bold text-primary mt-1 text-center" style="font-size:0.74rem;"></div>
+            </div>
 
-    <div id="bloqueObsOtro" class="mb-2 d-none">
-      <label class="form-label fw-bold text-uppercase text-primary mb-1" style="font-size: 0.68rem;">2. Escribe el Estado y la Observación:</label>
-      <input type="text" id="txtEstadoPersonalizado" class="form-control form-control-sm fw-bold mb-1" placeholder="Ej. En garantía / Faltante de accesorio / Revisión..." oninput="actualizarObservacionItemPistoleo()">
-      <input type="text" id="txtObsPersonalizada" class="form-control form-control-sm" placeholder="Escribe la observación detallada..." oninput="actualizarObservacionItemPistoleo()">
-    </div>
+            <div class="col-12 col-md-7">
+              <div class="small fw-bold text-dark mb-1">Estado físico del producto:</div>
+              <div class="row g-1 mb-2">
+                <div class="col-6"><button type="button" id="btnEst_Bueno" class="btn-estado-toma w-100" onclick="seleccionarEstadoToma('Bueno / funcional')">✅ Bueno / funcional</button></div>
+                <div class="col-6"><button type="button" id="btnEst_Novedad" class="btn-estado-toma w-100" onclick="seleccionarEstadoToma('Funcional con novedad')">⚠️ Con novedad</button></div>
+                <div class="col-6"><button type="button" id="btnEst_Baja" class="btn-estado-toma w-100" onclick="seleccionarEstadoToma('Baja')">🛑 Baja</button></div>
+                <div class="col-6"><button type="button" id="btnEst_Otro" class="btn-estado-toma w-100" onclick="seleccionarEstadoToma('Otro')">📝 Otro</button></div>
+              </div>
 
-    <label class="form-label fw-bold text-uppercase text-muted mb-1" style="font-size: 0.68rem;">3. Evidencia Fotográfica (2 Fotos):</label>
-    <div class="row g-2 text-center">
-      <div class="col-6">
-        <div class="border rounded-3 p-2 bg-light">
-          <span class="badge bg-dark mb-1">1. Foto Producto</span>
-          <img id="pImg1" src="https://via.placeholder.com/250x180?text=Foto+1" class="img-fluid img-preview-aud d-block mx-auto mb-2">
-          <label class="btn btn-primary btn-sm w-100 fw-semibold rounded-3 mb-1">
-            Subir / Móvil
-            <input type="file" accept="image/*" capture="environment" hidden onchange="capturarFotoPistoleoLocal(1, this)">
-          </label>
-          <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-bold rounded-3" onclick="abrirCamaraWeb(1, 'PISTOLEO')">📷 Cámara USB / PC</button>
+              <div id="bloqueObsEstandar">
+                <select id="selectObsEstandar" class="form-select form-select-sm mb-1 fw-bold" onchange="actualizarObservacionItemPistoleo()"></select>
+                <input type="text" id="txtObsAdicional" class="form-control form-control-sm mb-2" placeholder="Observación adicional (opcional)..." oninput="actualizarObservacionItemPistoleo()">
+              </div>
+
+              <div id="bloqueObsOtro" class="d-none">
+                <input type="text" id="txtEstadoPersonalizado" class="form-control form-control-sm mb-1" placeholder="Escribe el estado..." oninput="actualizarObservacionItemPistoleo()">
+                <input type="text" id="txtObsPersonalizada" class="form-control form-control-sm mb-2" placeholder="Detalle de la observación..." oninput="actualizarObservacionItemPistoleo()">
+              </div>
+
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary fw-bold py-2 px-3 rounded-3" onclick="cancelarFotoInmediataPistoleo()">Cancelar</button>
+                <button type="button" class="btn btn-success flex-grow-1 fw-bold py-2 rounded-3 shadow-sm" onclick="cerrarPanelEvaluacionPistoleo()">✓ OK · Continuar pistoleando</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="col-6">
-        <div class="border rounded-3 p-2 bg-light">
-          <span class="badge bg-danger mb-1">2. Foto Caja / Estado</span>
-          <img id="pImg2" src="https://via.placeholder.com/250x180?text=Foto+2" class="img-fluid img-preview-aud d-block mx-auto mb-2">
-          <label class="btn btn-danger btn-sm w-100 fw-semibold rounded-3 mb-1">
-            Subir / Móvil
-            <input type="file" accept="image/*" capture="environment" hidden onchange="capturarFotoPistoleoLocal(2, this)">
-          </label>
-          <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-bold rounded-3" onclick="abrirCamaraWeb(2, 'PISTOLEO')">📷 Cámara USB / PC</button>
-        </div>
-      </div>
-    </div>
-    <div class="d-flex justify-content-between align-items-center mt-2">
-      <div id="msgFotoPistoleo" class="small fw-bold text-success"></div>
-      <button type="button" class="btn btn-dark btn-sm fw-bold rounded-3 px-3" onclick="cerrarPanelEvaluacionPistoleo()">Listo, seguir pistoleando →</button>
     </div>
   </div>
 
-  <!-- Tarjeta unificada sin botones duplicados -->
-  <div class="resumen-financiero-card mb-3">
-    <div class="row g-2 mb-2">
-      <div class="col-4">
-        <div class="fin-box fin-recup">
-          <span class="fin-lbl">Cuadrados (OK)</span>
-          <span class="fin-val" id="kpiPistOk">0</span>
-          <span class="fin-sub">unidades</span>
+  <!-- BLOQUE 3: Progreso centrado + 4 Tarjetas KPI -->
+  <div class="card p-3 mb-2 shadow-sm border-0 rounded-4">
+    <div class="position-relative d-flex justify-content-center align-items-center mb-3" style="min-height:28px;">
+      <span id="progresoPistoleoTxt" class="fw-bold text-center" style="font-size:0.95rem;color:#7F50FF;">0 / 0 unidades pistoleadas</span>
+      <button type="button" id="btnSubObs120" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 fw-bold rounded-pill position-absolute end-0" style="font-size:0.74rem;" onclick="mostrarSublistaPistoleo('OBS120')">
+        📸 ≥<span id="lblBtnSubDias">120</span>d (<span id="badgeSubObs120">0</span>)
+      </button>
+    </div>
+
+    <div class="row g-2 text-center mb-3">
+      <div class="col-6 col-md-3">
+        <div class="p-2 rounded-4 h-100" style="background:#ecfdf5;border:2px solid transparent;">
+          <div class="fw-bold text-success" style="font-size:0.72rem;">CUADRADOS (OK)</div>
+          <div class="fw-bold text-success fs-4" id="kpiPistOk">0</div>
+          <div class="text-success" style="font-size:0.7rem;">unidades</div>
         </div>
       </div>
-      <div class="col-4">
-        <div id="btnSubFaltantes" class="fin-box fin-bajas" style="cursor:pointer;border:2px solid #dc2626;" onclick="mostrarSublistaPistoleo('FALTANTES')">
-          <span class="fin-lbl">🚨 Faltantes Cobro (<span id="badgeSubFalt">0</span>)</span>
-          <span class="fin-val" id="kpiPistFaltValor">$0</span>
-          <span class="fin-sub" id="kpiPistFaltCant">0 und.</span>
+      <div class="col-6 col-md-3">
+        <div id="btnSubFaltantes" class="p-2 rounded-4 h-100" style="background:#fef2f2;cursor:pointer;border:2px solid #dc2626;" onclick="mostrarSublistaPistoleo('FALTANTES')">
+          <div class="fw-bold text-danger" style="font-size:0.72rem;">🚨 FALTANTES (<span id="badgeSubFalt">0</span>)</div>
+          <div class="fw-bold text-danger fs-5" id="kpiPistFaltValor">$0</div>
+          <div class="text-danger" style="font-size:0.7rem;" id="kpiPistFaltCant">0 und.</div>
         </div>
       </div>
-      <div class="col-4">
-        <div id="btnSubSobrantes" class="fin-box fin-total" style="cursor:pointer;border:2px solid transparent;" onclick="mostrarSublistaPistoleo('SOBRANTES')">
-          <span class="fin-lbl">➕ Sobrantes (<span id="badgeSubSob">0</span>)</span>
-          <span class="fin-val" id="kpiPistSobCant">0</span>
-          <span class="fin-sub" id="kpiPistSobValor">$0</span>
+      <div class="col-6 col-md-3">
+        <div id="btnSubBaja" class="p-2 rounded-4 h-100" style="background:#fff4ef;cursor:pointer;border:2px solid transparent;" onclick="mostrarSublistaPistoleo('BAJA')">
+          <div class="fw-bold" style="font-size:0.72rem;color:#c2410c;">🛑 EN BAJA (<span id="badgeSubBaja">0</span>)</div>
+          <div class="fw-bold fs-4" style="color:#FF7F50;" id="kpiPistBajaCant">0</div>
+          <div style="font-size:0.7rem;color:#c2410c;" id="kpiPistBajaValor">$0</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div id="btnSubSobrantes" class="p-2 rounded-4 h-100" style="background:#f3f0ff;cursor:pointer;border:2px solid transparent;" onclick="mostrarSublistaPistoleo('SOBRANTES')">
+          <div class="fw-bold" style="font-size:0.72rem;color:#5b21b6;">➕ SOBRANTES (<span id="badgeSubSob">0</span>)</div>
+          <div class="fw-bold fs-4" style="color:#7F50FF;" id="kpiPistSobCant">0</div>
+          <div style="font-size:0.7rem;color:#5b21b6;" id="kpiPistSobValor">$0</div>
         </div>
       </div>
     </div>
 
     <div class="input-group input-group-sm mb-2">
-      <input type="text" id="inputBuscarPistoleado" class="form-control fw-semibold"
-        placeholder="Buscar pistoleado por serial (ej: 81232625420), código o nombre..."
-        oninput="buscarProductoPistoleado(this.value)">
-      <button type="button" class="btn btn-outline-secondary"
-        onclick="document.getElementById('inputBuscarPistoleado').value=''; buscarProductoPistoleado('');">Limpiar</button>
+      <span class="input-group-text bg-white">🔍</span>
+      <input type="text" id="inputBuscarPistoleado" class="form-control" placeholder="Buscar PLU, descripción o serial..." oninput="buscarProductoPistoleado(this.value)">
+      <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('inputBuscarPistoleado').value=''; buscarProductoPistoleado('');">✕</button>
     </div>
     <div id="contenedorBuscadorPistoleados" class="mb-2"></div>
+    <div id="contenedorDesglosePluSeriales"></div>
+    <div id="contenedorSublistaPistoleo"></div>
+  </div>
 
-    <div id="contenedorSublistaPistoleo" style="max-height: 460px; overflow-y: auto;" class="border rounded-3 p-2 bg-light mb-2"></div>
-
-    <div id="contenedorDesglosePluSeriales" class="mb-3"></div>
-
-    <div class="row g-2">
-      <div class="col-6">
-        <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-bold rounded-3" onclick="exportarActaPistoleoCSV()">
-          📥 Descargar Acta (.CSV)
-        </button>
+  <!-- BLOQUE 4: Cierre en Sheets y exportación CSV -->
+  <div class="card p-3 shadow-sm border-0 rounded-4">
+    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" id="btnCerrarTiendaSync" class="btn btn-success btn-sm fw-bold rounded-pill px-3" onclick="cerrarYEnviarAuditoriaTienda()">✅ Guardar Cierre en Sheets</button>
+        <button type="button" class="btn btn-outline-dark btn-sm fw-bold rounded-pill px-3" onclick="exportarActaPistoleoCSV()">📄 Exportar Acta CSV</button>
       </div>
-      <div class="col-6">
-        <button type="button" id="btnCerrarTiendaSync" class="btn btn-success btn-sm w-100 fw-bold rounded-3" onclick="cerrarYEnviarAuditoriaTienda()">
-          ☁️ Guardar Cierre en Sheets
-        </button>
-      </div>
+      <span id="msgCierrePistoleo" class="small fw-bold text-success"></span>
     </div>
-    <div class="d-flex gap-2 mt-2">
-  <button type="button" class="btn btn-outline-primary btn-sm w-50 fw-bold rounded-3" onclick="descargarBackupJSON()">
-    💾 Guardar Backup (.JSON)
-  </button>
-  <button type="button" class="btn btn-outline-success btn-sm w-50 fw-bold rounded-3" onclick="restaurarBackupJSON()">
-    📂 Restaurar Backup (.JSON)
-      </button>
-     </div>
-    <div id="msgCierrePistoleo" class="small fw-bold text-primary text-center mt-2"></div>
+  </div>
+</div>
+
+<!-- BLOQUE 5: Menú hamburguesa lateral -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="offcanvasAjustesPistoleo" style="width:310px;">
+  <div class="offcanvas-header border-bottom py-2 px-3 bg-light">
+    <h6 class="offcanvas-title fw-bold mb-0">⚙️ Ajustes de Auditoría</h6>
+    <button type="button" class="btn-close btn-sm" data-bs-dismiss="offcanvas"></button>
+  </div>
+  <div class="offcanvas-body p-2 d-flex flex-column gap-2">
+    <div class="p-2 border rounded-3 bg-light" id="cajaControlDias">
+      <div class="fw-bold small text-dark mb-1">⏳ Corte de Obsolescencia y Fotos</div>
+      <div class="input-group input-group-sm mb-2">
+        <span class="input-group-text fw-bold">Días</span>
+        <input type="number" id="inputMinDiasComite" class="form-control fw-bold" value="120" min="1" max="999">
+        <button type="button" id="btnAprobarDias" class="btn btn-primary fw-bold" onclick="aprobarMinDiasComite()">✓ Aplicar</button>
+      </div>
+      <button type="button" id="btnToggleFotos120" class="btn-toggle-fotos-estado modo-on w-100 py-1" onclick="alternarPedirFotos120()">📸 Fotos ≥120d: ON</button>
+    </div>
+
+    <div class="p-2 border rounded-3 bg-white d-grid gap-1">
+      <div class="fw-bold small text-dark mb-1">🔄 Nube y Respaldos (.JSON)</div>
+      <button type="button" id="btnSincronizarLider" class="btn btn-outline-primary btn-sm fw-bold" onclick="sincronizarYRefrescarLider()" data-bs-dismiss="offcanvas">🔄 Consolidar / Refrescar</button>
+      <button type="button" class="btn btn-outline-success btn-sm fw-bold" onclick="descargarBackupJSON()">💾 Guardar Backup (.JSON)</button>
+      <button type="button" class="btn btn-outline-secondary btn-sm fw-bold" onclick="restaurarBackupJSON()" data-bs-dismiss="offcanvas">📂 Restaurar Backup (.JSON)</button>
+      <hr class="my-1">
+      <button type="button" class="btn btn-outline-danger btn-sm fw-bold" onclick="reiniciarSesionPistoleo()" data-bs-dismiss="offcanvas">🗑️ Reiniciar conteo de esta sede</button>
+    </div>
   </div>
 </div>
