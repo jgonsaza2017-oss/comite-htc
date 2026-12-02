@@ -1,20 +1,20 @@
 // ============================================================================
-// 1. ESTADO GLOBAL Y PERSISTENCIA LOCAL POR SEDE
+// 1. ESTADO GLOBAL Y PERSISTENCIA LOCAL POR SEDE (PROTEGIDO CONTRA RECARGAS)
 // ============================================================================
-let sesionPistoleo = JSON.parse(localStorage.getItem('htc_sesion_pistoleo') || 'null');
-let plusConFotoPedida = new Set(JSON.parse(localStorage.getItem('htc_plus_foto_pedida') || '[]'));
-let serialesDeshechosLocal = new Set(JSON.parse(localStorage.getItem('htc_seriales_deshechos') || '[]'));
-let ajustesDeshacerPorPlu = JSON.parse(localStorage.getItem('htc_ajustes_deshacer_plu') || '{}');
-let sobrantesEliminadosLocal = new Set(JSON.parse(localStorage.getItem('htc_sobrantes_eliminados') || '[]'));
+var sesionPistoleo = JSON.parse(localStorage.getItem('htc_sesion_pistoleo') || 'null');
+var plusConFotoPedida = new Set(JSON.parse(localStorage.getItem('htc_plus_foto_pedida') || '[]'));
+var serialesDeshechosLocal = new Set(JSON.parse(localStorage.getItem('htc_seriales_deshechos') || '[]'));
+var ajustesDeshacerPorPlu = JSON.parse(localStorage.getItem('htc_ajustes_deshacer_plu') || '{}');
+var sobrantesEliminadosLocal = new Set(JSON.parse(localStorage.getItem('htc_sobrantes_eliminados') || '[]'));
 
-let itemPistoleoFotoActual = null;
-let sublistaPistoleoVista = 'FALTANTES';
-let filtroFamiliaPistoleo = null;
-let filtroCategoriaPistoleo = null;
-let html5QrScanner = null;
-let syncVivoEnCurso = false;
-let intervaloSyncPistoleo = null;
-let soloObsolescenciaActivo = localStorage.getItem('htc_solo_obsolescencia') === '1';
+var itemPistoleoFotoActual = null;
+var sublistaPistoleoVista = 'FALTANTES';
+var filtroFamiliaPistoleo = null;
+var filtroCategoriaPistoleo = null;
+var html5QrScanner = null;
+var syncVivoEnCurso = false;
+var intervaloSyncPistoleo = window.intervaloSyncPistoleo || null;
+var soloObsolescenciaActivo = localStorage.getItem('htc_solo_obsolescencia') === '1';
 
 const cumpleFiltroModoPistoleo = (it) => !soloObsolescenciaActivo || Number(it.dias || 0) >= MIN_DIAS_COMITE;
 
@@ -60,8 +60,41 @@ function parsearNumeroLikeSeguro(val) {
 }
 
 // ============================================================================
-// 2. GESTIÓN DE TIENDA, PERFIL, RAZÓN SOCIAL Y AUTO-BACKUP
+// 2. CATÁLOGO COMPLETO DE TIENDAS, PERFIL, RAZÓN SOCIAL Y AUTO-BACKUP
 // ============================================================================
+function poblarTodasLasTiendasPistoleo() {
+  const sel = document.getElementById('txtTiendaPistoleo');
+  if (!sel) return;
+  const actual = normSuc(sel.value || sesionPistoleo?.sucursal || localStorage.getItem('htc_tienda_activa') || '');
+
+  const sedesBase = [
+    'ALTAVISTA', 'BOSA CENTRO', 'BOSA JARDIN', 'BOSA LAURELES', 'BOSA LIBERTAD',
+    'CC PLAZA DE LAS AMERICAS', 'CHAPINERO', 'FONTIBON', 'KENNEDY', 'LTE BOSA HOLANDA',
+    'LTE LA VICTORIA', 'PATIO BONITO', 'PORVENIR', 'QUIRIGUA', 'RESTREPO',
+    'SAN VICTORINO', 'SOACHA CENTRO', 'SUBA', 'VENECIA', '20 DE JULIO'
+  ];
+
+  const sedesGuardadasLocal = Object.keys(localStorage)
+    .filter(k => k.startsWith('htc_sesion_sede_') || k.startsWith('htc_autobackup_'))
+    .map(k => k.replace(/^htc_(sesion_sede|autobackup)_/, '').replace(/_/g, ' '));
+
+  const tiendasSet = new Set([
+    ...sedesBase,
+    ...sedesGuardadasLocal,
+    ...(typeof SUCURSALES_HTC !== 'undefined' && Array.isArray(SUCURSALES_HTC) ? SUCURSALES_HTC : []),
+    ...(typeof datosGlobales !== 'undefined' && Array.isArray(datosGlobales) ? datosGlobales.map(r => r.sucursal) : []),
+    actual
+  ].map(normSuc).filter(Boolean));
+
+  const ordenadas = [...tiendasSet].sort((a, b) => a.localeCompare(b));
+  sel.innerHTML = '<option value="">Detectar del Excel...</option>' +
+    ordenadas.map(t => `<option value="${t}">${t}</option>`).join('');
+
+  if (actual && tiendasSet.has(actual)) {
+    sel.value = actual;
+  }
+}
+
 function seleccionarTiendaEnDropdown(nombreTienda) {
   const sel = document.getElementById('txtTiendaPistoleo');
   const norm = normSuc(nombreTienda);
@@ -114,6 +147,7 @@ function cambiarRazonSocialPistoleo(valor) {
 }
 
 function restaurarAuditorActivoUI() {
+  poblarTodasLasTiendasPistoleo();
   const aud = localStorage.getItem('htc_auditor_activo');
   const selAud = document.getElementById('selAuditorMitad');
   if (selAud && aud && [...selAud.options].some(o => o.value === aud)) selAud.value = aud;
@@ -284,16 +318,26 @@ function consolidarSesionesInventarioTotal(base, entrante) {
 }
 
 // ============================================================================
-// 4. INICIALIZACIÓN, LECTURA DE EXCEL LIKE Y SINCRONIZACIÓN EN VIVO
+// 4. INICIALIZACIÓN, AUTO-RECUPERACIÓN DE SESIÓN Y SINCRONIZACIÓN EN VIVO
 // ============================================================================
 function inicializarModuloPistoleo() {
+  if (!sesionPistoleo?.items?.length) {
+    const tiendaAct = normSuc(localStorage.getItem('htc_tienda_activa') || '');
+    const kSede = tiendaAct ? claveSesionPorSede(tiendaAct) : '';
+    const rawSede = kSede ? localStorage.getItem(kSede) : null;
+    if (rawSede) {
+      const parsed = JSON.parse(rawSede);
+      if (parsed?.items?.length) { sesionPistoleo = parsed; guardarSesionPistoleoLocal(); }
+    }
+  }
   restaurarAuditorActivoUI();
+  setTimeout(poblarTodasLasTiendasPistoleo, 1500);
   aplicarEtiquetasMinDiasPistoleo();
   if (sesionPistoleo?.items?.length) { sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal); restaurarUIPistoleo(); }
   const bdgInit = document.getElementById('badgeSyncVivoPistoleo');
   if (bdgInit) bdgInit.innerText = `🟢 Sinc. ${new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
-  if (!intervaloSyncPistoleo) {
-    intervaloSyncPistoleo = setInterval(async () => {
+  if (!window.intervaloSyncPistoleo) {
+    window.intervaloSyncPistoleo = setInterval(async () => {
       if (vistaActual === 'pistoleo' && sesionPistoleo && !syncVivoEnCurso && !document.hidden) {
         syncVivoEnCurso = true;
         const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1307,22 +1351,22 @@ function restaurarBackupJSON() {
 // ============================================================================
 // 10. CÁMARA WEB / USB / CELULAR EN VIVO PARA FOTOS DE PRODUCTO
 // ============================================================================
-let streamCamaraWeb = null;
-let numFotoCamaraWeb = 1;
+var streamCamaraWeb = window.streamCamaraWeb || null;
+var numFotoCamaraWeb = window.numFotoCamaraWeb || 1;
 
 async function abrirCamaraWebEnVivo(numFoto) {
-  numFotoCamaraWeb = numFoto;
+  window.numFotoCamaraWeb = numFoto;
   const caja = document.getElementById('cajaVideoCamaraWeb');
   const video = document.getElementById('videoCamaraWeb');
   if (!caja || !video) return;
 
   cerrarCamaraWebEnVivo();
   try {
-    streamCamaraWeb = await navigator.mediaDevices.getUserMedia({
+    window.streamCamaraWeb = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false
     });
-    video.srcObject = streamCamaraWeb;
+    video.srcObject = window.streamCamaraWeb;
     caja.classList.remove('d-none');
   } catch (err) {
     alert('No se pudo abrir la cámara en vivo (' + err.message + '). Usa el botón "Subir / Celular" o revisa el permiso de cámara en el candado del navegador.');
@@ -1330,9 +1374,9 @@ async function abrirCamaraWebEnVivo(numFoto) {
 }
 
 function cerrarCamaraWebEnVivo() {
-  if (streamCamaraWeb) {
-    streamCamaraWeb.getTracks().forEach(t => t.stop());
-    streamCamaraWeb = null;
+  if (window.streamCamaraWeb) {
+    window.streamCamaraWeb.getTracks().forEach(t => t.stop());
+    window.streamCamaraWeb = null;
   }
   const caja = document.getElementById('cajaVideoCamaraWeb');
   if (caja) caja.classList.add('d-none');
@@ -1352,7 +1396,7 @@ function capturarFrameCamaraWeb() {
   const base64 = canvas.toDataURL('image/jpeg', 0.62);
   cerrarCamaraWebEnVivo();
 
-  const numFoto = numFotoCamaraWeb;
+  const numFoto = window.numFotoCamaraWeb || 1;
   const itemObjetivo = itemPistoleoFotoActual;
   itemObjetivo.fotoSolicitadaPLU = true;
   marcarPluFotoPedida(itemObjetivo.codigo);
