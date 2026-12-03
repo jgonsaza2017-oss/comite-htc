@@ -690,6 +690,35 @@ function escribirSesion92_(sh,fila,suc,m1,m2) {
   sh.getRange(fila,1,1,12).setValues([values]); SpreadsheetApp.flush();
 }
 function carril92_(aud){const a=String(aud||'').toUpperCase().replace(/_/g,' '); if(!['AUDITOR 1','AUDITOR 2'].includes(a))throw Error('Carril inválido'); return a==='AUDITOR 2'?1:0;}
+function costosSerial92_(it) {
+  const out = Object.create(null);
+  const seriales = new Set((it.serialesTeoricos || []).map(String));
+  for (const [serial, costo] of Object.entries(it.costosPorSerial || {})) {
+    if (seriales.has(serial) && typeof costo === 'number' && Number.isFinite(costo) && costo >= 0) out[serial] = costo;
+  }
+  return out;
+}
+
+// Completa únicamente costos ausentes, con la misma referencia y serial.
+// Nunca copia cantidades, lecturas, estados ni eventos desde una nueva importación.
+function completarCostos92_(existente, original) {
+  const fuentes = new Map((original.items || []).map(i => [String(i.codigo), i]));
+  let cambios = 0;
+  for (const it of existente.items || []) {
+    const fuente = fuentes.get(String(it.codigo));
+    if (!fuente) continue;
+    const a = [...new Set((it.serialesTeoricos || []).map(String))].sort();
+    const b = [...new Set((fuente.serialesTeoricos || []).map(String))].sort();
+    if (Number(it.cantTeorica) !== Number(fuente.cantTeorica) || JSON.stringify(a) !== JSON.stringify(b) || Number(it.costoUnit) !== Number(fuente.costoUnit)) continue;
+    const costos = costosSerial92_(it);
+    for (const [serial, costo] of Object.entries(costosSerial92_(fuente))) {
+      if (!Object.prototype.hasOwnProperty.call(costos, serial)) { costos[serial] = costo; cambios++; }
+    }
+    it.costosPorSerial = costos;
+  }
+  return cambios;
+}
+
 function comprimirSesionLigera_(sesion) {
   return {
     sucursal: String(sesion.sucursal || 'TIENDA').trim().toUpperCase(),
@@ -706,6 +735,7 @@ function comprimirSesionLigera_(sesion) {
       serialesEscaneados: it.serialesEscaneados || [],
       dias: Number(it.dias || 0),
       costoUnit: Number(it.costoUnit || 0),
+      costosPorSerial: costosSerial92_(it),
       precioVenta: Number(it.precioVenta || 0),
       estado: it.estado || 'Bueno / funcional',
       observacion: it.observacion || '',
@@ -735,6 +765,7 @@ function unificarDosMitades_(m1, m2) {
         serialesEscaneados: [...(it.serialesEscaneados || [])],
         dias: Number(it.dias || 0),
         costoUnit: Number(it.costoUnit || 0),
+        costosPorSerial: costosSerial92_(it),
         precioVenta: Number(it.precioVenta || 0),
         estado: it.estado || 'Bueno / funcional',
         observacion: it.observacion || '',
@@ -742,6 +773,11 @@ function unificarDosMitades_(m1, m2) {
         foto2: convertirLinkFoto_(it.foto2 || '')
       };
     } else {
+      // Precedencia determinista: carril 1, luego completar seriales exclusivos del 2.
+      const costos = mapaItems[it.codigo].costosPorSerial;
+      for (const [serial, costo] of Object.entries(costosSerial92_(it))) {
+        if (!Object.prototype.hasOwnProperty.call(costos, serial)) costos[serial] = costo;
+      }
       mapaItems[it.codigo].cantTeorica = Math.max(mapaItems[it.codigo].cantTeorica, Number(it.cantTeorica || 0));
       mapaItems[it.codigo].cantFisica += Number(it.cantFisica || 0);
       (it.serialesTeoricos || []).forEach(s => {
@@ -799,7 +835,14 @@ function guardarSesionPistoleoVivo_(ss,sesion) {
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
     const sh=obtenerHojaSesionVivo_(ss), suc=String(sesion.sucursal).trim().toUpperCase(), fila=filaSesion92_(sh,suc,true), lane=carril92_(sesion.auditor), m=leerSesion92_(sh,fila);
-    if(!m[lane]) {m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];escribirSesion92_(sh,fila,suc,...m);}
+    let cambio = false;
+    if(!m[lane]) {m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];cambio=true;}
+    for (const mitad of m) {
+      if (mitad && String(mitad.razonSocial || '').trim().toUpperCase() === String(sesion.razonSocial || '').trim().toUpperCase()) {
+        if (completarCostos92_(mitad, sesion)) cambio=true;
+      }
+    }
+    if(cambio) escribirSesion92_(sh,fila,suc,...m);
     return {ok:true,sesion:unificarDosMitades_(...m)};
   } finally {lock.releaseLock();}
 }
