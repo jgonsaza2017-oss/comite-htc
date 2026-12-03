@@ -1,8 +1,8 @@
-const API_URL = 'https://script.google.com/macros/s/AKfycbzkznECKrygK0ePK6R3bL5MHR2AuIJMSv6t36NKpkEkLLjVA6HbZTumd0vHouWcRc7_Aw/exec';
-const APP_VER = '92';
+const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
+const APP_VER = '92auth1';
 
-let MIN_DIAS_COMITE = Number(localStorage.getItem('htc_min_dias_comite') || 120);
-let pedirFotosActivo = localStorage.getItem('htc_pedir_fotos_120') !== '0';
+let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
+let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
 
 const NOMBRES_EVAL = {
   OSMEL: 'Oswal (Gerente General)',
@@ -29,7 +29,7 @@ const CATALOGO_ESTADOS_TOMA = {
   'Otro': []
 };
 
-let usuarioActivo = localStorage.getItem('htc_usuario') || '';
+let usuarioActivo = HTC.Local.getItem('htc_usuario') || '';
 let vistaActual = 'comite';
 let listaComite = [];
 let listaFaltantesGlobal = [];
@@ -126,30 +126,23 @@ async function asegurarModuloPestana(nombre) {
   modulosCargados.add(nombre);
 }
 
-window.onload = async () => {
-  const perfilGuardado = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
-  if (perfilGuardado) {
-    usuarioActivo = perfilGuardado.carril || perfilGuardado.nombre;
-    await mostrarAppPrincipal();
-  } else {
-    usuarioActivo = '';
-    document.getElementById('pantallaIdentificacion').classList.remove('d-none');
-    document.getElementById('appPrincipal').classList.add('d-none');
-    document.getElementById('barraFlotanteComite').classList.add('d-none');
-    if (window.HTC?.Auth?.verificarRespaldosRecuperables) {
-      HTC.Auth.verificarRespaldosRecuperables();
-    }
-  }
-  cargarDatos();
+window.onload = () => {
+  usuarioActivo = '';
+  document.getElementById('pantallaIdentificacion').classList.remove('d-none');
+  document.getElementById('appPrincipal').classList.add('d-none');
+  document.getElementById('barraFlotanteComite').classList.add('d-none');
 };
 
 async function identificarUsuario(rol) {
+  if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario().role!==rol) throw Error("Perfil no autorizado");
   usuarioActivo = rol;
-  localStorage.setItem('htc_usuario', rol);
+  HTC.Local.setItem('htc_usuario', rol);
   await mostrarAppPrincipal();
+  await cargarDatos();
 }
 
 async function mostrarAppPrincipal() {
+  if(!HTC.GoogleAuth.approved()||HTC.Auth.getUsuarioActual()?.carril!==HTC.GoogleAuth.usuario().role) return;
   document.getElementById('pantallaIdentificacion').classList.add('d-none');
   document.getElementById('appPrincipal').classList.remove('d-none');
 
@@ -211,19 +204,14 @@ async function mostrarAppPrincipal() {
 }
 
 function cerrarSesionUsuario() {
-  if (typeof detenerEscanerCamara === 'function') detenerEscanerCamara();
-  localStorage.removeItem('htc_usuario');
   sessionStorage.removeItem('htc_sesion_activa');
-  usuarioActivo = '';
-  document.getElementById('appPrincipal').classList.add('d-none');
-  document.getElementById('barraFlotanteComite').classList.add('d-none');
-  document.getElementById('pantallaIdentificacion').classList.remove('d-none');
-  if (window.HTC?.Auth?.verificarRespaldosRecuperables) {
-    HTC.Auth.verificarRespaldosRecuperables();
-  }
+  HTC.GoogleAuth.cerrarSesion();
 }
 
 async function cambiarVistaPestana(nombre) {
+  if(!HTC.GoogleAuth.approved())return;
+  const tipo=HTC.Auth.getUsuarioActual()?.tipo;
+  if(!(tipo==='AUDITOR_BOGOTA'?['fotos','pistoleo','panel']:tipo==='COMITE'?['comite','panel']:tipo==='REGIONAL'?['regional']:[]).includes(nombre))return;
   vistaActual = nombre;
   await asegurarModuloPestana(nombre);
 
@@ -267,12 +255,13 @@ async function cambiarVistaPestana(nombre) {
 }
 
 async function cargarDatos() {
+  if(!HTC.GoogleAuth.approved())return;
   const loader = document.getElementById('loader');
   if (!document.getElementById('appPrincipal').classList.contains('d-none')) {
     loader.classList.remove('d-none');
   }
   try {
-    const resp = await fetch(API_URL + (typeof sesionPistoleo !== 'undefined' && sesionPistoleo?.sucursal ? '?sucursal='+encodeURIComponent(sesionPistoleo.sucursal) : ''));
+    const resp = await apiFetch(API_URL + (typeof sesionPistoleo !== 'undefined' && sesionPistoleo?.sucursal ? '?sucursal='+encodeURIComponent(sesionPistoleo.sucursal) : ''));
     const data = await resp.json();
     if (!data.ok) throw Error(data.error || "Error consultando servidor");
     listaComite = (data.comite || [])
@@ -308,7 +297,7 @@ async function cargarDatos() {
     if (window.HTC?.Storage) HTC.Storage.actualizarIndicadorRed();
   } catch (e) {
     loader.className = 'alert alert-warning text-center rounded-4 py-2 small';
-    loader.innerText = '🟡 Modo Offline activo: operando con datos guardados en el equipo.';
+    loader.innerText = 'No se confirmó conexión: '+e.message;
     if (window.HTC?.Storage) HTC.Storage.actualizarIndicadorRed();
   }
 }
@@ -327,7 +316,7 @@ function copiarSerialesModal() {
 let streamCamaraWebGlobal = null;
 let camaraWebDestino = { numFoto: 1, origen: 'FOTOS' };
 let modalCamaraWebInst = null;
-let camaraPreferidaId = localStorage.getItem('htc_camara_usb_id') || '';
+let camaraPreferidaId = HTC.Local.getItem('htc_camara_usb_id') || '';
 
 async function abrirCamaraWeb(numFoto, origen) {
   camaraWebDestino = { numFoto, origen };
@@ -362,7 +351,7 @@ async function abrirCamaraWeb(numFoto, origen) {
 async function cambiarDispositivoCamara(deviceId) {
   if (!deviceId) return;
   camaraPreferidaId = deviceId;
-  localStorage.setItem('htc_camara_usb_id', deviceId);
+  HTC.Local.setItem('htc_camara_usb_id', deviceId);
   await iniciarStreamPorId(deviceId);
 }
 

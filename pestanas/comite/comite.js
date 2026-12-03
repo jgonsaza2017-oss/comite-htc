@@ -302,7 +302,7 @@ async function emitirVotoComite(decision) {
   item._votoEnCurso = true;
 
   try {
-    const resp = await fetch(API_URL, {
+    const resp = await apiFetch(API_URL, {
       method: 'POST',
       body: JSON.stringify({
         accion: 'votar',

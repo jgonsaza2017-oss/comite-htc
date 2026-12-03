@@ -1,11 +1,11 @@
 // ============================================================================
 // 1. ESTADO GLOBAL Y PERSISTENCIA LOCAL POR SEDE (PROTEGIDO CONTRA RECARGAS)
 // ============================================================================
-var sesionPistoleo = JSON.parse(localStorage.getItem('htc_sesion_pistoleo') || 'null');
-var plusConFotoPedida = new Set(JSON.parse(localStorage.getItem('htc_plus_foto_pedida') || '[]'));
-var serialesDeshechosLocal = new Set(JSON.parse(localStorage.getItem('htc_seriales_deshechos') || '[]'));
-var ajustesDeshacerPorPlu = JSON.parse(localStorage.getItem('htc_ajustes_deshacer_plu') || '{}');
-var sobrantesEliminadosLocal = new Set(JSON.parse(localStorage.getItem('htc_sobrantes_eliminados') || '[]'));
+var sesionPistoleo = JSON.parse(HTC.Local.getItem('htc_sesion_pistoleo') || 'null');
+var plusConFotoPedida = new Set(JSON.parse(HTC.Local.getItem('htc_plus_foto_pedida') || '[]'));
+var serialesDeshechosLocal = new Set(JSON.parse(HTC.Local.getItem('htc_seriales_deshechos') || '[]'));
+var ajustesDeshacerPorPlu = JSON.parse(HTC.Local.getItem('htc_ajustes_deshacer_plu') || '{}');
+var sobrantesEliminadosLocal = new Set(JSON.parse(HTC.Local.getItem('htc_sobrantes_eliminados') || '[]'));
 
 var itemPistoleoFotoActual = null;
 var sublistaPistoleoVista = 'FALTANTES';
@@ -14,7 +14,7 @@ var filtroCategoriaPistoleo = null;
 var html5QrScanner = null;
 var syncVivoEnCurso = false;
 var intervaloSyncPistoleo = window.intervaloSyncPistoleo || null;
-var soloObsolescenciaActivo = localStorage.getItem('htc_solo_obsolescencia') === '1';
+var soloObsolescenciaActivo = HTC.Local.getItem('htc_solo_obsolescencia') === '1';
 var tecladoManualBarraActivo = false;
 
 const cumpleFiltroModoPistoleo = (it) => !soloObsolescenciaActivo || Number(it.dias || 0) >= MIN_DIAS_COMITE;
@@ -104,7 +104,7 @@ function confirmarDisparoDesdeBarra(esBotonManual = false) {
 function poblarTodasLasTiendasPistoleo() {
   const sel = document.getElementById('txtTiendaPistoleo');
   if (!sel) return;
-  const actual = normSuc(sel.value || sesionPistoleo?.sucursal || localStorage.getItem('htc_tienda_activa') || '');
+  const actual = normSuc(sel.value || sesionPistoleo?.sucursal || HTC.Local.getItem('htc_tienda_activa') || '');
 
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
   const soloRegional = perfil?.tipo === 'REGIONAL';
@@ -144,15 +144,15 @@ function seleccionarTiendaEnDropdown(nombreTienda) {
     opt.value = norm; opt.textContent = norm; sel.appendChild(opt);
   }
   sel.value = norm;
-  localStorage.setItem('htc_tienda_activa', norm);
+  HTC.Local.setItem('htc_tienda_activa', norm);
 }
 
 async function cambiarTiendaActivaPistoleo(valor) {
   const suc = normSuc(valor);
-  localStorage.setItem('htc_tienda_activa', suc);
+  HTC.Local.setItem('htc_tienda_activa', suc);
   if (!suc) return;
   if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
-    try { localStorage.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify({...sesionPistoleo,items:sesionPistoleo.items.map(({foto1,foto2,...resto})=>resto)})); } catch(e) { console.warn(e); }
+    try { HTC.Local.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify({...sesionPistoleo,items:sesionPistoleo.items.map(({foto1,foto2,...resto})=>resto)})); } catch(e) { console.warn(e); }
     if (window.HTC?.Storage) await HTC.Storage.guardarSesion(sesionPistoleo);
   }
 
@@ -161,7 +161,7 @@ async function cambiarTiendaActivaPistoleo(valor) {
     guardada = await HTC.Storage.recuperarSesion(suc);
   }
   if (!guardada) {
-    const raw = localStorage.getItem(claveSesionPorSede(suc));
+    const raw = HTC.Local.getItem(claveSesionPorSede(suc));
     guardada = raw ? JSON.parse(raw) : null;
   }
 
@@ -173,7 +173,7 @@ async function cambiarTiendaActivaPistoleo(valor) {
     actualizarBadgesContextoPistoleo();
   } else {
     sesionPistoleo = null;
-    localStorage.removeItem('htc_sesion_pistoleo');
+    HTC.Local.removeItem('htc_sesion_pistoleo');
     document.getElementById('zonaTrabajoPistoleo')?.classList.add('d-none');
     document.getElementById('panelFotoInmediataPistoleo')?.classList.add('d-none');
   }
@@ -185,18 +185,18 @@ const obtenerAuditorActivoPistoleo = () => {
   if (perfil && (perfil.carril === 'AUDITOR_1' || perfil.carril === 'AUDITOR_2')) {
     return perfil.carril.replace('_', ' ');
   }
-  return (document.getElementById('selAuditorMitad')?.value || localStorage.getItem('htc_auditor_activo') || 'AUDITOR 1').trim().toUpperCase();
+  return (document.getElementById('selAuditorMitad')?.value || HTC.Local.getItem('htc_auditor_activo') || 'AUDITOR 1').trim().toUpperCase();
 };
 
 function cambiarAuditorActivoPistoleo(valor) {
   const aud = String(valor || 'AUDITOR 1').trim().toUpperCase();
-  localStorage.setItem('htc_auditor_activo', aud);
+  HTC.Local.setItem('htc_auditor_activo', aud);
   enfocarPistola();
 }
 
 function cambiarRazonSocialPistoleo(valor) {
   const rs = normCat(valor);
-  localStorage.setItem('htc_razon_social_activa', rs);
+  HTC.Local.setItem('htc_razon_social_activa', rs);
   if (sesionPistoleo) { sesionPistoleo.razonSocial = rs; guardarSesionPistoleoLocal(); actualizarBadgesContextoPistoleo(); }
   enfocarPistola();
 }
@@ -206,10 +206,10 @@ function restaurarAuditorActivoUI() {
   const aud = obtenerAuditorActivoPistoleo();
   const selAud = document.getElementById('selAuditorMitad');
   if (selAud && aud && [...selAud.options].some(o => o.value === aud)) selAud.value = aud;
-  const rs = sesionPistoleo?.razonSocial || localStorage.getItem('htc_razon_social_activa') || '';
+  const rs = sesionPistoleo?.razonSocial || HTC.Local.getItem('htc_razon_social_activa') || '';
   const selRs = document.getElementById('selRazonSocialPistoleo');
   if (selRs && rs && [...selRs.options].some(o => o.value === rs)) selRs.value = rs;
-  const tienda = sesionPistoleo?.sucursal || localStorage.getItem('htc_tienda_activa') || '';
+  const tienda = sesionPistoleo?.sucursal || HTC.Local.getItem('htc_tienda_activa') || '';
   if (tienda) seleccionarTiendaEnDropdown(tienda);
 }
 
@@ -223,9 +223,9 @@ function actualizarBadgesContextoPistoleo() {
 }
 
 function guardarEstadoDeshacerLocal() {
-  localStorage.setItem('htc_seriales_deshechos', JSON.stringify([...serialesDeshechosLocal]));
-  localStorage.setItem('htc_ajustes_deshacer_plu', JSON.stringify(ajustesDeshacerPorPlu));
-  localStorage.setItem('htc_sobrantes_eliminados', JSON.stringify([...sobrantesEliminadosLocal]));
+  HTC.Local.setItem('htc_seriales_deshechos', JSON.stringify([...serialesDeshechosLocal]));
+  HTC.Local.setItem('htc_ajustes_deshacer_plu', JSON.stringify(ajustesDeshacerPorPlu));
+  HTC.Local.setItem('htc_sobrantes_eliminados', JSON.stringify([...sobrantesEliminadosLocal]));
 }
 
 function guardarSesionPistoleoLocal() {
@@ -239,14 +239,14 @@ function guardarSesionPistoleoLocal() {
       ...sesionPistoleo,
       items: (sesionPistoleo.items || []).map(({ foto1, foto2, ...resto }) => resto)
     };
-    localStorage.setItem('htc_sesion_pistoleo', JSON.stringify(ligera));
+    HTC.Local.setItem('htc_sesion_pistoleo', JSON.stringify(ligera));
     const key = claveSesionPorSede(sesionPistoleo.sucursal);
-    if (key) localStorage.setItem(key, JSON.stringify(ligera));
+    if (key) HTC.Local.setItem(key, JSON.stringify(ligera));
   } catch (e) {}
 }
 
-const marcarPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.add(c); localStorage.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
-const quitarMarcaPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.delete(c); localStorage.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
+const marcarPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.add(c); HTC.Local.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
+const quitarMarcaPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.delete(c); HTC.Local.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
 
 // ============================================================================
 // 4. CÁLCULO DE FALTANTES, BAJAS Y CONSOLIDACIÓN ENTRE AUDITORES
@@ -376,7 +376,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
 
   return {
     ...base, ...entrante, sucursal: sucEntrante || sucBase,
-    razonSocial: normCat(entrante.razonSocial || base.razonSocial || localStorage.getItem('htc_razon_social_activa') || ''),
+    razonSocial: normCat(entrante.razonSocial || base.razonSocial || HTC.Local.getItem('htc_razon_social_activa') || ''),
     mitadesCargadas: [...new Set([...(base.mitadesCargadas || []), ...(entrante.mitadesCargadas || []), base.auditor, entrante.auditor].filter(Boolean))],
     items: itemsCons, sobrantes: [...sobMapa.values()], cruces: [...crucesMap.values()]
   };
@@ -387,7 +387,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
 // ============================================================================
 async function inicializarModuloPistoleo() {
   if (!sesionPistoleo?.items?.length) {
-    const tiendaAct = normSuc(localStorage.getItem('htc_tienda_activa') || '');
+    const tiendaAct = normSuc(HTC.Local.getItem('htc_tienda_activa') || '');
     if (tiendaAct && window.HTC?.Storage) {
       const recIDB = await HTC.Storage.recuperarSesion(tiendaAct);
       if (recIDB?.items?.length) {
@@ -397,7 +397,7 @@ async function inicializarModuloPistoleo() {
     }
     if (!sesionPistoleo?.items?.length && tiendaAct) {
       const kSede = claveSesionPorSede(tiendaAct);
-      const rawSede = kSede ? localStorage.getItem(kSede) : null;
+      const rawSede = kSede ? HTC.Local.getItem(kSede) : null;
       if (rawSede) {
         const parsed = JSON.parse(rawSede);
         if (parsed?.items?.length) { sesionPistoleo = parsed; guardarSesionPistoleoLocal(); }
@@ -417,7 +417,7 @@ async function inicializarModuloPistoleo() {
         syncVivoEnCurso = true;
         const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         try {
-          const d = await (await fetch(API_URL + "?sucursal=" + encodeURIComponent(sesionPistoleo.sucursal))).json();
+          const d = await (await apiFetch(API_URL + "?sucursal=" + encodeURIComponent(sesionPistoleo.sucursal))).json();
           if (!d.ok) throw Error(d.error || "Consulta rechazada");
           if (d.sesionVivo && normSuc(d.sesionVivo.sucursal) === normSuc(sesionPistoleo.sucursal)) fusionarProgresoEnVivo(d.sesionVivo);
           const bdg = document.getElementById('badgeSyncVivoPistoleo');
@@ -514,7 +514,7 @@ function subirYUnirMitadLike() {
 
       const sucursalFinal = normSuc(tiendaNombre || 'TIENDA');
       seleccionarTiendaEnDropdown(sucursalFinal);
-      if (rsDetectada) localStorage.setItem('htc_razon_social_activa', rsDetectada);
+      if (rsDetectada) HTC.Local.setItem('htc_razon_social_activa', rsDetectada);
 
       let sesionNueva = { sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
       const baseImportada = JSON.parse(JSON.stringify(sesionNueva));
@@ -546,7 +546,7 @@ async function unirseASesionVivo() {
   msg.innerText = '📡 Conectando y cruzando avances desde Google Sheets...';
   try {
     if (!sucSel) { msg.innerText = "Selecciona una sede antes de consultar."; return; }
-    const data = await (await fetch(API_URL + "?sucursal=" + encodeURIComponent(sucSel))).json();
+    const data = await (await apiFetch(API_URL + "?sucursal=" + encodeURIComponent(sucSel))).json();
     if (!data.sesionVivo?.items?.length) { msg.innerText = '⚠️ Aún no hay inventario cargado en la nube.'; return; }
     const sucRem = normSuc(data.sesionVivo.sucursal);
     if (sucSel && sucRem && sucSel !== sucRem) {
@@ -600,7 +600,7 @@ function actualizarBotonFotosUI() {
 
 function alternarPedirFotos120() {
   pedirFotosActivo = !pedirFotosActivo;
-  localStorage.setItem('htc_pedir_fotos_120', pedirFotosActivo ? '1' : '0');
+  HTC.Local.setItem('htc_pedir_fotos_120', pedirFotosActivo ? '1' : '0');
   actualizarBotonFotosUI();
   enfocarPistola();
 }
@@ -614,7 +614,7 @@ function actualizarBotonSoloObsUI() {
 
 function alternarModoSoloObsolescencia() {
   soloObsolescenciaActivo = !soloObsolescenciaActivo;
-  localStorage.setItem('htc_solo_obsolescencia', soloObsolescenciaActivo ? '1' : '0');
+  HTC.Local.setItem('htc_solo_obsolescencia', soloObsolescenciaActivo ? '1' : '0');
   actualizarBotonSoloObsUI();
   if (sesionPistoleo) actualizarKPIsPistoleo();
   const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
@@ -635,7 +635,7 @@ function aplicarEtiquetasMinDiasPistoleo() {
 
 function aprobarMinDiasComite() {
   MIN_DIAS_COMITE = Math.max(1, parseInt(document.getElementById('inputMinDiasComite')?.value, 10) || 120);
-  localStorage.setItem('htc_min_dias_comite', String(MIN_DIAS_COMITE));
+  HTC.Local.setItem('htc_min_dias_comite', String(MIN_DIAS_COMITE));
   aplicarEtiquetasMinDiasPistoleo();
   if (sesionPistoleo) actualizarKPIsPistoleo();
   cargarDatos();
@@ -648,8 +648,8 @@ async function reiniciarSesionPistoleo() {
   const sucActual = normSuc(sesionPistoleo?.sucursal || document.getElementById('txtTiendaPistoleo')?.value || '');
   if (!confirm(`¿Borrar el conteo actual en memoria${sucActual ? ' de ' + sucActual : ''}?`)) return;
   try { if(sucActual) await HTC.Storage.eliminarSesion(sucActual); } catch(e) { alert(e.message); return; }
-  if (sucActual) localStorage.removeItem(claveSesionPorSede(sucActual));
-  ['htc_sesion_pistoleo', 'htc_plus_foto_pedida', 'htc_seriales_deshechos', 'htc_ajustes_deshacer_plu', 'htc_sobrantes_eliminados'].forEach(k => localStorage.removeItem(k));
+  if (sucActual) HTC.Local.removeItem(claveSesionPorSede(sucActual));
+  ['htc_sesion_pistoleo', 'htc_plus_foto_pedida', 'htc_seriales_deshechos', 'htc_ajustes_deshacer_plu', 'htc_sobrantes_eliminados'].forEach(k => HTC.Local.removeItem(k));
   plusConFotoPedida.clear(); serialesDeshechosLocal.clear(); sobrantesEliminadosLocal.clear(); ajustesDeshacerPorPlu = {};
   filtroFamiliaPistoleo = null; filtroCategoriaPistoleo = null; sesionPistoleo = null;
   document.getElementById('zonaTrabajoPistoleo').classList.add('d-none');
@@ -1004,7 +1004,7 @@ async function capturarFotoPistoleoLocal(numFoto, inputEl) {
   const msgEl = document.getElementById('msgFotoPistoleo');
   if (msgEl) msgEl.innerText = `☁️ Subiendo Foto ${numFoto} del PLU ${itemObjetivo.codigo} a Drive...`;
   try {
-    const res = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'subir_foto_directa', sucursal: normSuc(sesionPistoleo?.sucursal || 'HTC'), codigo: itemObjetivo.codigo, numFoto, base64Data: base64 }) })).json();
+    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'subir_foto_directa', sucursal: normSuc(sesionPistoleo?.sucursal || 'HTC'), codigo: itemObjetivo.codigo, numFoto, base64Data: base64 }) })).json();
     if (res?.ok && res.fotoUrl) {
       const urlFinal = normalizarUrlFotoDrive(res.fotoUrl);
       if (numFoto === 1) itemObjetivo.foto1 = urlFinal; else itemObjetivo.foto2 = urlFinal;
@@ -1504,7 +1504,7 @@ async function cerrarYEnviarAuditoriaTienda() {
   const btn = document.getElementById('btnCerrarTiendaSync'), msg = document.getElementById('msgCierrePistoleo');
   btn.disabled = true; msg.innerText = 'Sincronizando y guardando cierre en Sheets...';
   const suc = normSuc(sesionPistoleo.sucursal);
-  try { if (!await HTC.Storage.procesarCola() || (await HTC.Storage.pendientes()).length) throw Error("Hay movimientos pendientes"); const dPre = await (await fetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json(); if (!dPre.ok || !dPre.sesionVivo) throw Error("Sesión remota no confirmada"); if (normSuc(dPre.sesionVivo.sucursal) === suc) fusionarProgresoEnVivo(dPre.sesionVivo); } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
+  try { if (!await HTC.Storage.procesarCola() || (await HTC.Storage.pendientes()).length) throw Error("Hay movimientos pendientes"); const dPre = await (await apiFetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json(); if (!dPre.ok || !dPre.sesionVivo) throw Error("Sesión remota no confirmada"); if (normSuc(dPre.sesionVivo.sucursal) === suc) fusionarProgresoEnVivo(dPre.sesionVivo); } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
 
   const faltantes = sesionPistoleo.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica).map(it => ({
     codigo: it.codigo, descripcion: it.descripcion, familia: it.familia || '', categoria: it.categoria || '',
@@ -1517,7 +1517,7 @@ async function cerrarYEnviarAuditoriaTienda() {
     .flatMap(it => dividirLotesComitePorSerialBaja(it));
 
   try {
-    const res = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'guardar_auditoria_pistoleo', sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', auditor: obtenerAuditorActivoPistoleo(), faltantes, sobrantes: sesionPistoleo.sobrantes, lotesComite }) })).json();
+    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'guardar_auditoria_pistoleo', sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', auditor: obtenerAuditorActivoPistoleo(), faltantes, sobrantes: sesionPistoleo.sobrantes, lotesComite }) })).json();
     msg.innerText = res.ok ? `✅ ¡Cierre guardado! Faltantes: ${res.faltantesGuardados} · Sobrantes: ${res.sobrantesGuardados} · Comité/Baja: ${res.insertadosComite}` : '⚠️ Error: ' + (res.error || 'Intenta nuevamente');
     if (res.ok) cargarDatos();
   } catch (e) { msg.innerText = '⚠️ Error de red al enviar el cierre.'; }
@@ -1591,7 +1591,7 @@ function capturarFrameCamaraWeb() {
 
   const msgEl = document.getElementById('msgFotoPistoleo');
   if (msgEl) msgEl.innerText = `☁️ Subiendo Foto ${numFoto} a Drive...`;
-  fetch(API_URL, {
+  apiFetch(API_URL, {
     method: 'POST',
     body: JSON.stringify({
       accion: 'subir_foto_directa',

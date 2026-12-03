@@ -1,7 +1,7 @@
 let vistaPanelActiva = 'resumen';
 let filtroTiendaPanel = 'TODAS';
 let filtroCategoriaPanel = 'TODAS';
-let visitasSedesHTC = JSON.parse(localStorage.getItem('htc_visitas_sedes_2026') || '{}');
+let visitasSedesHTC = JSON.parse(HTC.Local.getItem('htc_visitas_sedes_2026') || '{}');
 
 const SEDES_OFICIALES_PANEL = [
   'ALTAVISTA', 'ANAPOIMA', 'ARMENIA 2', 'ATALAYAS 2', 'BELLO', 'BUGA',
@@ -42,7 +42,7 @@ function guardarFechaVisitaSede(sede, fecha) {
   if (!s) return;
   if (fecha) visitasSedesHTC[s] = fecha;
   else delete visitasSedesHTC[s];
-  localStorage.setItem('htc_visitas_sedes_2026', JSON.stringify(visitasSedesHTC));
+  HTC.Local.setItem('htc_visitas_sedes_2026', JSON.stringify(visitasSedesHTC));
   renderDashboard();
 }
 
@@ -75,7 +75,7 @@ function limpiarFiltrosPanel() {
 function obtenerRegistrosUnificadosPanel() {
   let sesionLocal = null;
   try {
-    sesionLocal = JSON.parse(localStorage.getItem('htc_sesion_pistoleo') || 'null');
+    sesionLocal = JSON.parse(HTC.Local.getItem('htc_sesion_pistoleo') || 'null');
   } catch (e) {}
 
   const sucSesion = sesionLocal?.sucursal ? normSucPanel(sesionLocal.sucursal) : '';

@@ -208,7 +208,7 @@ async function guardarFotosLoteAuditoria() {
     [1, 2].forEach(num => {
       if (fotoAuditoriaBase64[num]) {
         envios.push(
-          fetch(API_URL, {
+          apiFetch(API_URL, {
             method: 'POST',
             body: JSON.stringify({
               accion: 'foto',

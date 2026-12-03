@@ -5,8 +5,9 @@ HTC.Storage = (() => {
   const norm = x => String(x || '').trim().toUpperCase();
   const id = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
   function db() {
+    if(!HTC.GoogleAuth?.approved())return Promise.reject(Error("Sin sesión autorizada"));
     if (!dbPromise) dbPromise = new Promise((resolve,reject) => {
-      const r = indexedDB.open('HTE_AuditPro_V92',1);
+      const r = indexedDB.open('HTE_AuditPro_AUTH92_'+HTC.GoogleAuth.usuario().sub,1);
       r.onupgradeneeded = () => { r.result.createObjectStore('sessions',{keyPath:'sucursal'}); r.result.createObjectStore('outbox',{keyPath:'seq',autoIncrement:true}); };
       r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); r.onblocked=()=>reject(Error('IndexedDB bloqueada'));
     }).catch(e=>{ dbPromise=null; throw e; });
@@ -25,6 +26,7 @@ HTC.Storage = (() => {
   async function recuperarSesion(s){try{return (await tx('sessions','readonly',o=>o.get(norm(s))))?.sesion||null;}catch(e){fail(e);return null;}}
   async function pendientes(){return await tx('outbox','readonly',o=>o.getAll());}
   async function actualizarIndicadorRed(){
+    if(!HTC.GoogleAuth?.approved())return;
     let n; try{n=(await pendientes()).length;}catch(e){lastError='Almacenamiento local no disponible';}
     const txt=lastError?'⚠️ '+(n===undefined?'Sin respaldo local':`${n} pendientes · revisar`):!navigator.onLine?`🟡 Sin red · ${n} pendientes`:n||writes?`🟡 ${n} pendientes` : lastAck?'🟢 Confirmado '+lastAck:'⚪ Sin envíos pendientes';
     for(const k of ['estadoSincInicio','estadoSincGlobal','badgeSyncVivoPistoleo']) {const el=document.getElementById(k);if(el){el.textContent=txt;el.title=lastError||'Estado de la cola local, no certifica el cierre';if(k!=='badgeSyncVivoPistoleo'){el.classList.remove('bg-success','bg-warning','bg-danger','bg-secondary');el.classList.add(lastError?'bg-danger':n||!navigator.onLine?'bg-warning':'bg-secondary');}}}
@@ -34,8 +36,8 @@ HTC.Storage = (() => {
   function guardarCruces(sucursal,auditor,cruces){return encolar({accion:'guardar_cruces_tienda',sucursal,auditor,cruces}).catch(fail);}
   function procesarCola(){
     if(running)return running;
-    running=(async()=>{if(!navigator.onLine||typeof API_URL==='undefined')return false;try{const rows=await pendientes(); if(rows.length){const check=await (await fetch(API_URL)).json();if(check.version!==92)throw Error('Backend V92 requerido');} for(const row of rows){
-      const res=await fetch(API_URL,{method:'POST',body:JSON.stringify(row.body)}); if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();if(!data.ok)throw Error(data.error||'Servidor no confirmó');
+    running=(async()=>{if(!HTC.GoogleAuth?.approved()||!navigator.onLine||typeof API_URL==='undefined')return false;try{const rows=await pendientes(); if(rows.length){const check=await (await apiFetch(API_URL)).json();if(check.version!==92)throw Error('Backend V92 requerido');} for(const row of rows){
+      const res=await apiFetch(API_URL,{method:'POST',body:JSON.stringify(row.body)}); if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();if(!data.ok)throw Error(data.error||'Servidor no confirmó');
       await tx('outbox','readwrite',o=>o.delete(row.seq));lastAck=new Date().toLocaleTimeString('es-CO');lastError='';
       if(data.sesion&&typeof fusionarProgresoEnVivo==='function')fusionarProgresoEnVivo(data.sesion);
     }return true;}catch(e){fail(e);return false;}})().finally(()=>{running=null;actualizarIndicadorRed();});return running;

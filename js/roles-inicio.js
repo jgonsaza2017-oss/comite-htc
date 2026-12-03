@@ -21,9 +21,10 @@ HTC.Auth = (() => {
   ];
 
   let auditorPreseleccionado = null; // { carril: 'AUDITOR_1' | 'AUDITOR_2', nombre: 'JOHAN' | 'OSCAR' }
-  let sesionUsuario = JSON.parse(sessionStorage.getItem('htc_sesion_activa') || 'null');
+  let sesionUsuario = null;
 
   function seleccionarAuditorBase(carril, nombre) {
+    if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario().role!==carril)return;
     auditorPreseleccionado = { carril, nombre };
 
     const btnJohan = document.getElementById('btnSelAuditorJohan');
@@ -78,6 +79,8 @@ HTC.Auth = (() => {
   }
 
   async function iniciarPerfil(tipo, carril, nombreVisible, tiendaRegionalAsignada = '') {
+    if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario().role!==carril)return alert('Perfil no autorizado');
+    if(carril.startsWith('AUDITOR_')?!['AUDITOR_BOGOTA','REGIONAL'].includes(tipo):tipo!=='COMITE')return alert('Módulo no autorizado');
     sesionUsuario = {
       tipo, // 'AUDITOR_BOGOTA' | 'REGIONAL' | 'COMITE'
       carril, // 'AUDITOR_1' | 'AUDITOR_2' | nombre miembro comité
@@ -87,7 +90,7 @@ HTC.Auth = (() => {
       ingresoEn: new Date().toISOString()
     };
     sessionStorage.setItem('htc_sesion_activa', JSON.stringify(sesionUsuario));
-    localStorage.setItem('htc_usuario', carril);
+    HTC.Local.setItem('htc_usuario', carril);
 
     if (typeof identificarUsuario === 'function') {
       await identificarUsuario(carril);
@@ -155,7 +158,7 @@ HTC.Auth = (() => {
 
   async function verificarRespaldosRecuperables() {
     const contenedor = document.getElementById('alertaRecuperacionLocal');
-    if (!contenedor || !window.HTC?.Storage) return;
+    if (!contenedor || !window.HTC?.Storage || !HTC.GoogleAuth.approved() || !HTC.GoogleAuth.usuario().role.startsWith("AUDITOR_")) return;
     const sesiones = await HTC.Storage.listarSesionesLocales();
     const activas = sesiones.filter(s => s && s.sesion && Array.isArray(s.sesion.items) && s.sesion.items.length > 0 && TIENDAS_BOGOTA.includes(String(s.sucursal).trim().toUpperCase()));
     if (!activas.length) {
@@ -184,6 +187,7 @@ HTC.Auth = (() => {
       if (!confirm('Recuperar como '+aud+'?')) return;
       await iniciarPerfil('AUDITOR_BOGOTA', aud.replace(' ','_'), aud==='AUDITOR 1'?'JOHAN':'OSCAR');
     }
+    if (HTC.Auth.getUsuarioActual()?.carril !== HTC.GoogleAuth.usuario()?.role) return;
     if (sesion && typeof sesionPistoleo !== 'undefined') {
       window.sesionPistoleo = sesion;
       if (typeof restaurarUIPistoleo === 'function') restaurarUIPistoleo();

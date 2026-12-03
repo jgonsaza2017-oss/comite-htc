@@ -1,7 +1,80 @@
+/* HTE AuditPro V92 AUTH — entorno de pruebas, NO producción.
+ * tokeninfo es un verificador de desarrollo. No se persisten ID tokens.
+ * Configurar propiedad HTE_TEST_SPREADSHEET_ID con una hoja NUEVA sin datos reales.
+ */
+const HTE_OAUTH_CLIENT_ID = '162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.googleusercontent.com';
+const HTE_ADMIN_EMAIL = 'johanrcminvent@gmail.com';
+const HTE_ROLES = ['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES'];
+const HTE_BOG = ['SANTA LIBRADA','YOMASA','DIANA TURBAY','UNISUR 1','UNISUR 2','ALTAVISTA','CENTRO PORVENIR','SUBA RINCÓN','LUCERO','CC ATALAYAS','ATALAYAS 2','CENTRO MAYOR','CC PLAZA DE LAS AMÉRICAS','CC TINTAL','RESTREPO 2','RESTREPO 3','JUAN REY','LTE LA VICTORIA','BOSA JARDÍN','EL ENSUEÑO','LTE BOSA HOLANDA'];
+function doGet(e) { return responderJSON_({ok:false,version:92,auth:'required',message:'Use POST autenticado'}); }
+function hteTestSS_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const id = PropertiesService.getScriptProperties().getProperty('HTE_TEST_SPREADSHEET_ID');
+  if (!id || !ss || ss.getId() !== id || ss.getName() !== 'HTE_AUTH_DATOS_FICTICIOS') throw Error('Entorno de prueba no habilitado');
+  return ss;
+}
+function hteIdentity_(token) {
+  if (typeof token !== 'string' || token.length < 100 || token.length > 10000) throw Error('Credencial requerida');
+  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(token), {muteHttpExceptions:true,followRedirects:false});
+  if (r.getResponseCode() !== 200) throw Error('Credencial rechazada');
+  const c = JSON.parse(r.getContentText());
+  if (c.aud !== HTE_OAUTH_CLIENT_ID || !['accounts.google.com','https://accounts.google.com'].includes(c.iss) || !(Number(c.exp)>Date.now()/1000) || String(c.email_verified)!=='true' || !/^\d{1,40}$/.test(String(c.sub||'')) || !c.email || (c.azp && c.azp !== HTE_OAUTH_CLIENT_ID)) throw Error('Identidad no válida');
+  return {sub:String(c.sub),email:String(c.email).toLowerCase()};
+}
+function hteUser_(ss,identity,create) {
+  const lock=LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    let sh=ss.getSheetByName('USUARIOS_AUTH');
+    if(!sh && create){sh=ss.insertSheet('USUARIOS_AUTH');sh.appendRow(['Google_Sub','Correo','Rol','Estado','Registro']);}
+    if(!sh)return null;
+    const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,5).getDisplayValues():[];
+    const row=rows.find(r=>r[0]===identity.sub);
+    if(row){const unique=rows.filter(r=>r[2]===row[2]&&r[3]==='APROBADO').length===1;return {sub:identity.sub,email:identity.email,role:row[2],status:row[3]==='APROBADO'&&!unique?'BLOQUEADO':row[3]};}
+    if(!create)return null;
+    const bootstrap=identity.email===HTE_ADMIN_EMAIL && !rows.some(r=>r[2]==='AUDITOR_1' || r[1]===HTE_ADMIN_EMAIL);
+    const user={sub:identity.sub,email:identity.email,role:bootstrap?'AUDITOR_1':'',status:bootstrap?'APROBADO':'PENDIENTE'};
+    const n=sh.getLastRow()+1;sh.getRange(n,1,1,4).setNumberFormat('@');
+    sh.getRange(n,1,1,5).setValues([[user.sub,user.email,user.role,user.status,new Date()]]);
+    return user;
+  }finally{lock.releaseLock();}
+}
+function hteAuthorized_(ss,u,d) {
+  if(!u || u.status!=='APROBADO' || !HTE_ROLES.includes(u.role))throw Error('Acceso pendiente o denegado');
+  const aud=u.role.startsWith('AUDITOR_');
+  const carril=u.role.replace('_',' ');
+  const sede=(s)=>{if(!HTE_BOG.includes(String(s||'').trim().toUpperCase()))throw Error('Sede no autorizada');};
+  const accion=d.accion;
+  if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
+  if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja'].includes(d.decision))throw Error('Voto no autorizado');return;}
+  if(!aud)throw Error('Acción no autorizada');
+  if(accion==='iniciar_sesion_vivo'){sede(d.sesion?.sucursal);if(String(d.sesion?.auditor).replace('_',' ')!==carril)throw Error('Carril no autorizado');return;}
+  if(accion==='registrar_bitacora_pistoleo'){sede(d.registro?.sucursal);if(String(d.registro?.carril).replace('_',' ')!==carril)throw Error('Carril no autorizado');d.registro.auditor=u.role==='AUDITOR_1'?'JOHAN':'OSCAR';return;}
+  if(['sync_disparo_vivo','guardar_auditoria_pistoleo','guardar_cruces_tienda'].includes(accion)){
+    sede(d.sucursal);
+    if(accion==='guardar_cruces_tienda'){const expected=u.role==='AUDITOR_1'?'JOHAN':'OSCAR';if(![expected,carril].includes(String(d.auditor||'').toUpperCase().replace('_',' ')))throw Error('Auditor no autorizado');d.auditor=expected;}
+    else if(String(d.auditor||'').replace('_',' ')!==carril)throw Error('Carril no autorizado');
+    // Impedir que un cierre de prueba escriba fotografías en Drive o falle después de escribir faltantes.
+    if(accion==='guardar_auditoria_pistoleo' && (d.lotesComite||[]).some(x=>x.foto1||x.foto2))throw Error('Cierre con fotos no habilitado en AUTH de prueba');
+    return;
+  }
+  throw Error('Acción no habilitada en entorno AUTH de prueba');
+}
+function doPost(e) {
+  try {
+    const ss=hteTestSS_();
+    const d=JSON.parse(e.postData.contents);
+    const identity=hteIdentity_(d.idToken);delete d.idToken;
+    const u=hteUser_(ss,identity,d.accion==='auth_info');
+    if(d.accion==='auth_info')return responderJSON_({ok:true,version:92,user:u});
+    hteAuthorized_(ss,u,d);
+    if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}});
+    return ejecutarOperacionAuth_({postData:{contents:JSON.stringify(d)}});
+  }catch(err){return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
+}
 const FOLDER_ID_FOTOS = ''; // Dejar vacío para usar la carpeta Fotos_Comite_HTC
 const NOMBRE_HOJA_COMITE = 'Comite_Decisiones';
 
-function doGet(e) {
+function leerDatosAuth_(e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const comite = leerComite_(ss);
   const faltantes = leerFaltantes_(ss);
@@ -20,7 +93,7 @@ function doGet(e) {
   });
 }
 
-function doPost(e) {
+function ejecutarOperacionAuth_(e) {
   try {
     const data = JSON.parse(e.postData.contents);
     const accion = data.accion;
@@ -52,7 +125,7 @@ function doPost(e) {
 
     return responderJSON_({ ok: false, error: 'Acción no reconocida: ' + accion });
   } catch (err) {
-    return responderJSON_({ ok: false, error: err.toString() });
+    return responderJSON_({ ok: false, error: 'Operación rechazada o no completada. Revisar los datos.' });
   }
 }
 
@@ -454,33 +527,9 @@ function importarLotesComite_(ss, lotes) {
 
 // ==================== SUBIDA DE FOTOS A GOOGLE DRIVE ====================
 
-function obtenerCarpetaFotosDrive_() {
-  try {
-    if (FOLDER_ID_FOTOS && FOLDER_ID_FOTOS.trim() !== '') {
-      return DriveApp.getFolderById(FOLDER_ID_FOTOS.trim());
-    }
-  } catch (e) {}
-
-  const folders = DriveApp.getFoldersByName('Fotos_Comite_HTC');
-  if (folders.hasNext()) return folders.next();
-  const nueva = DriveApp.createFolder('Fotos_Comite_HTC');
-  nueva.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  return nueva;
-}
-
 function subirBase64ADrive_(base64Data, nombreArchivo) {
   if (!base64Data) return '';
-  if (!base64Data.startsWith('data:image')) return convertirLinkFoto_(base64Data);
-  const partes = base64Data.split(',');
-  const mime = partes[0].match(/:(.*?);/)[1] || 'image/jpeg';
-  const bytes = Utilities.base64Decode(partes[1]);
-  const blob = Utilities.newBlob(bytes, mime, nombreArchivo);
-
-  const folder = obtenerCarpetaFotosDrive_();
-  const file = folder.createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-
-  return 'https://lh3.googleusercontent.com/d/' + file.getId() + '=w1000';
+  throw Error('Fotos Drive deshabilitadas en el entorno AUTH de prueba');
 }
 
 function guardarFotoDriveYHoja_(ss, data) {
@@ -791,57 +840,4 @@ function aplicarDisparoEnVivo_(ss,p) {
   }finally{lock.releaseLock();}
 }
 
-function vincularFotosHuerfanasDrive() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = obtenerHojaComite_(ss);
-  const mapa = asegurarColumnasComite_(sh);
-  const lastRow = sh.getLastRow();
-  if (lastRow < 2) return;
-
-  const folder = DriveApp.getFolderById('1u_aYkkYJw1F27Cp1uf6nga-7FvEZ9Buh');
-  const files = folder.getFiles();
-
-  const indiceFotos = {};
-  while (files.hasNext()) {
-    const file = files.next();
-    const nombre = file.getName();
-    const match = nombre.match(/^(.+?)_([A-Za-z0-9-]+)_F([12])_/i);
-    if (match) {
-      const suc = match[1].trim().toUpperCase();
-      const cod = match[2].trim().toUpperCase();
-      const numFoto = match[3];
-      const clave = `${suc}||${cod}`;
-      if (!indiceFotos[clave]) indiceFotos[clave] = {};
-
-      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-      indiceFotos[clave][`f${numFoto}`] = 'https://lh3.googleusercontent.com/d/' + file.getId() + '=w1000';
-    }
-  }
-
-  const maxCol = sh.getLastColumn();
-  const datos = sh.getRange(2, 1, lastRow - 1, maxCol).getValues();
-  let actualizadas = 0;
-
-  datos.forEach((fila, idx) => {
-    const suc = String(fila[mapa['SUCURSAL'] - 1] || '').trim().toUpperCase();
-    const cod = String(fila[mapa['CODIGO'] - 1] || '').trim().toUpperCase();
-    const clave = `${suc}||${cod}`;
-    const encontradas = indiceFotos[clave];
-
-    if (encontradas) {
-      const f1Actual = convertirLinkFoto_(fila[mapa['FOTO1PRODUCTO'] - 1]);
-      const f2Actual = convertirLinkFoto_(fila[mapa['FOTO2CAJAESTADO'] - 1]);
-
-      if (!f1Actual && encontradas.f1) {
-        sh.getRange(idx + 2, mapa['FOTO1PRODUCTO']).setValue(encontradas.f1);
-        actualizadas++;
-      }
-      if (!f2Actual && encontradas.f2) {
-        sh.getRange(idx + 2, mapa['FOTO2CAJAESTADO']).setValue(encontradas.f2);
-        actualizadas++;
-      }
-    }
-  });
-
-  Logger.log('Celdas de fotos recuperadas y enlazadas: ' + actualizadas);
-}
+// Recuperación de fotos de producción excluida intencionalmente del entorno de prueba.

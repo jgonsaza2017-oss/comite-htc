@@ -1,84 +1,66 @@
-/* HTE AuditPro V92
-   Autenticación mediante Google Identity Services
-*/
-
-window.HTC = window.HTC || {};
-
-HTC.GoogleAuth = (() => {
-    const CLIENT_ID =
-        '162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.googleusercontent.com';
-
-    let credencialGoogle = null;
-
-    function inicializar() {
-        if (!window.google?.accounts?.id) {
-            mostrarEstado('No se pudo cargar Google. Recarga la página.');
-            return;
-        }
-
-        google.accounts.id.initialize({
-            client_id: CLIENT_ID,
-            callback: recibirCredencial,
-            auto_select: false,
-            cancel_on_tap_outside: true,
-            ux_mode: 'popup'
-        });
-
-        const contenedor = document.getElementById('googleLoginButton');
-
-        if (contenedor) {
-            google.accounts.id.renderButton(contenedor, {
-                theme: 'outline',
-                size: 'large',
-                shape: 'rectangular',
-                text: 'continue_with',
-                locale: 'es'
-            });
-        }
-    }
-
-    function recibirCredencial(respuesta) {
-        if (!respuesta?.credential) {
-            mostrarEstado('No se recibió una credencial válida.');
-            return;
-        }
-
-        credencialGoogle = respuesta.credential;
-
-        mostrarEstado(
-            'Cuenta seleccionada. Validación del servidor pendiente.'
-        );
-    }
-
-    function mostrarEstado(mensaje) {
-        const elemento = document.getElementById('estadoGoogleAuth');
-
-        if (elemento) {
-            elemento.textContent = mensaje;
-        }
-    }
-
-    function obtenerCredencial() {
-        return credencialGoogle;
-    }
-
-    function cerrarSesion() {
-        credencialGoogle = null;
-
-        if (window.google?.accounts?.id) {
-            google.accounts.id.disableAutoSelect();
-        }
-
-        mostrarEstado('Sesión cerrada.');
-    }
-
-    return {
-        inicializar,
-        obtenerCredencial,
-        cerrarSesion
-    };
+/* V92 AUTH — prueba aislada. No guardar tokens en disco. */
+window.HTC=window.HTC||{};
+HTC.GoogleAuth=(()=>{
+  const CLIENT_ID='162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.googleusercontent.com';
+  let token=null,user=null;
+  const el=id=>document.getElementById(id);
+  const status=t=>{if(el('estadoGoogleAuth'))el('estadoGoogleAuth').textContent=t;};
+  const approved=()=>!!(user?.status==='APROBADO'&&['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(user.role));
+  function mostrar(){
+    el('accordionAccesoPrincipal')?.classList.toggle('d-none',!approved());
+    el('accordionAccesoPrincipal')?.classList.toggle('d-flex',approved());
+    el('btnSalirGoogleAuth')?.classList.toggle('d-none',!user);
+    el('alertaRecuperacionLocal')?.classList.toggle('d-none',!approved());
+    if(!approved())return;
+    const aud=user.role.startsWith('AUDITOR_');
+    const sections=el('accordionAccesoPrincipal')?.querySelectorAll(':scope > .accordion-item');
+    if(sections?.length===2){sections[0].classList.toggle('d-none',!aud);sections[1].classList.toggle('d-none',aud);}
+    for(const btn of document.querySelectorAll('#accordionAccesoPrincipal button[onclick*="seleccionarAuditorBase"],#accordionAccesoPrincipal button[onclick*="iniciarPerfil"]'))btn.classList.toggle('d-none',!btn.getAttribute('onclick').includes("'"+user.role+"'"));
+  }
+  async function request(body){
+    if(!token)throw Error('Inicia sesión con Google');
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(API_URL))throw Error('Configura la URL AUTH de prueba');
+    const response=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...body,idToken:token}),credentials:'omit',redirect:'follow',cache:'no-store',referrerPolicy:'no-referrer'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    return response;
+  }
+  async function recibirCredencial(r){
+    if(!r?.credential)return status('No se recibió credencial.');
+    if(user)return status('Cierra sesión antes de cambiar de cuenta.');
+    token=r.credential;status('Verificando cuenta en servidor…');
+    try{
+      const data=await (await request({accion:'auth_info'})).json();
+      if(!data.ok||!data.user)throw Error(data.error||'Sin confirmación');
+      user=data.user;
+      status(user.email+' · '+(approved()?user.role:'Solicitud pendiente: informa al administrador.'));
+      mostrar();
+      if(approved()){
+        if(typeof cargarDatos==='function')await cargarDatos();
+        if(user.role.startsWith('AUDITOR_'))await HTC.Auth.verificarRespaldosRecuperables();
+      }
+    }catch(e){token=null;user=null;mostrar();status('No se pudo validar: '+e.message);}
+  }
+  function inicializar(){
+    mostrar();
+    if(!window.google?.accounts?.id)return status('No se cargó Google. Recarga.');
+    google.accounts.id.initialize({client_id:CLIENT_ID,callback:recibirCredencial,auto_select:false,ux_mode:'popup'});
+    google.accounts.id.renderButton(el('googleLoginButton'),{theme:'outline',size:'large',text:'continue_with',locale:'es'});
+  }
+  function cerrarSesion(){token=null;user=null;window.google?.accounts?.id?.disableAutoSelect();location.reload();}
+  return {inicializar,request,approved,usuario:()=>user?{...user}:null,cerrarSesion};
 })();
-
-window.addEventListener('load', () => {
-    HTC.GoogleAuth.inicializar();
-});
+// Separar preferencias y borradores de cada cuenta, sin borrar ni migrar V91/V92 previas.
+HTC.Local={
+  key(k){const u=HTC.GoogleAuth.usuario();return u&&HTC.GoogleAuth.approved()?'hte_auth92_'+u.sub+'_'+k:null;},
+  getItem(k){const key=this.key(k);return key?localStorage.getItem(key):null;},
+  setItem(k,v){const key=this.key(k);if(key)localStorage.setItem(key,v);},
+  removeItem(k){const key=this.key(k);if(key)localStorage.removeItem(key);}
+};
+async function apiFetch(url,opts={}){
+  if(!HTC.GoogleAuth.approved())throw Error('Usuario no autorizado');
+  const u=new URL(url);
+  if(u.origin+u.pathname!==API_URL)throw Error('Endpoint inesperado');
+  const body=opts.method==='POST'?JSON.parse(opts.body):{accion:'leer_datos',sucursal:u.searchParams.get('sucursal')||''};
+  return HTC.GoogleAuth.request(body);
+}
+window.addEventListener('load',()=>HTC.GoogleAuth.inicializar());
