@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbxfufJTUJK4jp9rr2_JHCGIZZCvFVSMi5USIazdQ1H5lMygCc7QnF1OaLuaOqrFcdQ-0w/exec';
-const APP_VER = '82';
+const APP_VER = '91';
 
 let MIN_DIAS_COMITE = Number(localStorage.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = localStorage.getItem('htc_pedir_fotos_120') !== '0';
@@ -9,8 +9,8 @@ const NOMBRES_EVAL = {
   ANGELICA: 'Angélica (Gerente Administrativa)',
   ORLANDO: 'Orlando (Director Comercial)',
   ANDRES: 'Andrés (Jefe de Bodega)',
-  AUDITOR_1: 'AUDITOR 1 (OPERACIÓN)',
-  AUDITOR_2: 'AUDITOR 2 (OPERACIÓN)'
+  AUDITOR_1: 'Auditor 1 – Johan',
+  AUDITOR_2: 'Auditor 2 – Oscar'
 };
 
 const CATALOGO_ESTADOS_TOMA = {
@@ -34,6 +34,7 @@ let vistaActual = 'comite';
 let listaComite = [];
 let listaFaltantesGlobal = [];
 let listaSobrantesGlobal = [];
+let listaCrucesGlobal = [];
 let serialesModalActuales = [];
 let subidasEnCurso = 0;
 
@@ -80,6 +81,37 @@ async function asegurarModuloPestana(nombre) {
   const cont = document.getElementById(`contenedor-${nombre}`);
   if (!cont) return;
 
+  if (nombre === 'regional') {
+    try {
+      const resp = await fetch(`pestanas/regional/regional.html?v=${APP_VER}`);
+      if (!resp.ok) throw new Error('Módulo regional aún no creado');
+      cont.innerHTML = await resp.text();
+      await new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = `pestanas/regional/regional.js?v=${APP_VER}`;
+        script.onload = resolve;
+        script.onerror = resolve;
+        document.body.appendChild(script);
+      });
+    } catch (e) {
+      const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+      cont.innerHTML = `
+        <div class="card border-success shadow-sm rounded-4 p-4 text-center">
+          <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1 mb-2" style="width:fit-content;margin:0 auto;">
+            🌴 Módulo Regional Independiente · Ruta Preparada
+          </span>
+          <h5 class="fw-bold text-dark mb-1">Sede Regional: ${perfil?.tiendaRegional || 'Sin sede'}</h5>
+          <p class="text-muted small mb-3">
+            Auditor activo: <strong>${perfil?.nombre || 'Auditor'} (${perfil?.carril || ''})</strong><br>
+            Este espacio está aislado técnicamente de Bogotá y listo para recibir <code>pestanas/regional/regional.html</code> y <code>pestanas/regional/regional.js</code>.
+          </p>
+        </div>
+      `;
+    }
+    modulosCargados.add(nombre);
+    return;
+  }
+
   const resp = await fetch(`pestanas/${nombre}/${nombre}.html?v=${APP_VER}`);
   cont.innerHTML = await resp.text();
 
@@ -95,13 +127,18 @@ async function asegurarModuloPestana(nombre) {
 }
 
 window.onload = async () => {
-  if (usuarioActivo && NOMBRES_EVAL[usuarioActivo]) {
+  const perfilGuardado = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  if (perfilGuardado) {
+    usuarioActivo = perfilGuardado.carril || perfilGuardado.nombre;
     await mostrarAppPrincipal();
   } else {
     usuarioActivo = '';
     document.getElementById('pantallaIdentificacion').classList.remove('d-none');
     document.getElementById('appPrincipal').classList.add('d-none');
     document.getElementById('barraFlotanteComite').classList.add('d-none');
+    if (window.HTC?.Auth?.verificarRespaldosRecuperables) {
+      HTC.Auth.verificarRespaldosRecuperables();
+    }
   }
   cargarDatos();
 };
@@ -116,36 +153,74 @@ async function mostrarAppPrincipal() {
   document.getElementById('pantallaIdentificacion').classList.add('d-none');
   document.getElementById('appPrincipal').classList.remove('d-none');
 
-  const label = document.getElementById('badgeRolUsuario');
-  if (NOMBRES_EVAL[usuarioActivo]) {
-    label.innerText = '👤 ' + NOMBRES_EVAL[usuarioActivo];
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  const tipoPerfil = perfil?.tipo || 'COMITE';
+
+  let etiquetaRol = NOMBRES_EVAL[usuarioActivo] || usuarioActivo;
+  if (perfil) {
+    if (tipoPerfil === 'REGIONAL') {
+      etiquetaRol = `${perfil.nombre} (${perfil.carril}) · Regional: ${perfil.tiendaRegional}`;
+    } else if (tipoPerfil === 'AUDITOR_BOGOTA') {
+      etiquetaRol = `${perfil.nombre} (${perfil.carril}) · Bogotá y Soacha`;
+    } else {
+      etiquetaRol = `${perfil.nombre} · Comité`;
+    }
   }
 
-  const navMenu = document.getElementById('navSegmentedMenu');
-  const esOperacion = usuarioActivo === 'AUDITOR_1' || usuarioActivo === 'AUDITOR_2';
+  const label = document.getElementById('badgeRolUsuario');
+  if (label) label.innerText = '👤 ' + etiquetaRol;
 
-  if (esOperacion) {
+  const navMenu = document.getElementById('navSegmentedMenu');
+
+  if (tipoPerfil === 'REGIONAL') {
+    // Ruta independiente para Regionales (no toca Fotos, Ejecución Bogotá ni Panel)
     if (navMenu) navMenu.classList.remove('modo-comite');
+    document.getElementById('btnTabComite').classList.add('d-none');
+    document.getElementById('btnTabCarga').classList.add('d-none');
+    document.getElementById('btnTabPistoleo').classList.add('d-none');
+    document.getElementById('btnTabDashboard').classList.add('d-none');
+    document.getElementById('btnTabRegional').classList.remove('d-none');
+    await cambiarVistaPestana('regional');
+  } else if (tipoPerfil === 'AUDITOR_BOGOTA') {
+    // Módulo existente de Bogotá y Soacha: Fotos, Ejecución y Panel
+    if (navMenu) navMenu.classList.remove('modo-comite');
+    document.getElementById('btnTabRegional').classList.add('d-none');
     document.getElementById('btnTabComite').classList.add('d-none');
     document.getElementById('btnTabCarga').classList.remove('d-none');
     document.getElementById('btnTabPistoleo').classList.remove('d-none');
+    document.getElementById('btnTabDashboard').classList.remove('d-none');
     await cambiarVistaPestana('pistoleo');
   } else {
+    // Comité de decisiones: Comité y Panel
     if (navMenu) navMenu.classList.add('modo-comite');
+    document.getElementById('btnTabRegional').classList.add('d-none');
     document.getElementById('btnTabComite').classList.remove('d-none');
     document.getElementById('btnTabCarga').classList.add('d-none');
     document.getElementById('btnTabPistoleo').classList.add('d-none');
+    document.getElementById('btnTabDashboard').classList.remove('d-none');
     await cambiarVistaPestana('comite');
+  }
+
+  if (tipoPerfil === 'AUDITOR_BOGOTA' && window.HTC?.Auth?.aplicarFiltroTiendasPorRol) {
+    HTC.Auth.aplicarFiltroTiendasPorRol();
+  }
+  if (window.HTC?.Storage) {
+    HTC.Storage.actualizarIndicadorRed();
+    HTC.Storage.procesarCola();
   }
 }
 
 function cerrarSesionUsuario() {
   if (typeof detenerEscanerCamara === 'function') detenerEscanerCamara();
   localStorage.removeItem('htc_usuario');
+  sessionStorage.removeItem('htc_sesion_activa');
   usuarioActivo = '';
   document.getElementById('appPrincipal').classList.add('d-none');
   document.getElementById('barraFlotanteComite').classList.add('d-none');
   document.getElementById('pantallaIdentificacion').classList.remove('d-none');
+  if (window.HTC?.Auth?.verificarRespaldosRecuperables) {
+    HTC.Auth.verificarRespaldosRecuperables();
+  }
 }
 
 async function cambiarVistaPestana(nombre) {
@@ -156,7 +231,8 @@ async function cambiarVistaPestana(nombre) {
     comite: { cont: 'contenedor-comite', btn: 'btnTabComite' },
     fotos: { cont: 'contenedor-fotos', btn: 'btnTabCarga' },
     pistoleo: { cont: 'contenedor-pistoleo', btn: 'btnTabPistoleo' },
-    panel: { cont: 'contenedor-panel', btn: 'btnTabDashboard' }
+    panel: { cont: 'contenedor-panel', btn: 'btnTabDashboard' },
+    regional: { cont: 'contenedor-regional', btn: 'btnTabRegional' }
   };
 
   Object.entries(mapas).forEach(([clave, info]) => {
@@ -171,13 +247,19 @@ async function cambiarVistaPestana(nombre) {
   if (nombre === 'fotos' && typeof renderTablaFotos === 'function') renderTablaFotos();
   if (nombre === 'pistoleo' && typeof inicializarModuloPistoleo === 'function') inicializarModuloPistoleo();
   if (nombre === 'panel' && typeof renderDashboard === 'function') renderDashboard();
+  if (nombre === 'regional' && typeof inicializarModuloRegional === 'function') inicializarModuloRegional();
+
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  if (perfil?.tipo === 'AUDITOR_BOGOTA' && window.HTC?.Auth?.aplicarFiltroTiendasPorRol) {
+    HTC.Auth.aplicarFiltroTiendasPorRol();
+  }
 
   const barra = document.getElementById('barraFlotanteComite');
   const appVisible = !document.getElementById('appPrincipal').classList.contains('d-none');
   const tieneItems = typeof listaFiltrada !== 'undefined' && listaFiltrada.length > 0;
-  const esOperacion = usuarioActivo === 'AUDITOR_1' || usuarioActivo === 'AUDITOR_2';
+  const esComite = perfil?.tipo === 'COMITE';
 
-  if (appVisible && nombre === 'comite' && tieneItems && usuarioActivo && !esOperacion) {
+  if (appVisible && nombre === 'comite' && tieneItems && usuarioActivo && esComite) {
     barra.classList.remove('d-none');
   } else {
     barra.classList.add('d-none');
@@ -209,17 +291,24 @@ async function cargarDatos() {
       });
     listaFaltantesGlobal = data.faltantes || [];
     listaSobrantesGlobal = data.sobrantes || [];
+    listaCrucesGlobal = data.cruces || [];
 
     loader.classList.add('d-none');
+    const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
     if (typeof poblarSucursales === 'function') poblarSucursales();
-    if (typeof poblarTodasLasTiendasPistoleo === 'function') poblarTodasLasTiendasPistoleo();
+    if (perfil?.tipo === 'AUDITOR_BOGOTA') {
+      if (typeof poblarTodasLasTiendasPistoleo === 'function') poblarTodasLasTiendasPistoleo();
+      if (window.HTC?.Auth?.aplicarFiltroTiendasPorRol) HTC.Auth.aplicarFiltroTiendasPorRol();
+      if (typeof fusionarProgresoEnVivo === 'function' && data.sesionVivo) fusionarProgresoEnVivo(data.sesionVivo);
+    }
     if (typeof renderComite === 'function') renderComite();
     if (typeof renderTablaFotos === 'function') renderTablaFotos();
-    if (typeof fusionarProgresoEnVivo === 'function' && data.sesionVivo) fusionarProgresoEnVivo(data.sesionVivo);
     if (vistaActual === 'panel' && typeof renderDashboard === 'function') renderDashboard();
+    if (window.HTC?.Storage) HTC.Storage.actualizarIndicadorRed();
   } catch (e) {
-    loader.className = 'alert alert-danger text-center rounded-4 py-2 small';
-    loader.innerText = 'Error al conectar con Google Sheets.';
+    loader.className = 'alert alert-warning text-center rounded-4 py-2 small';
+    loader.innerText = '🟡 Modo Offline activo: operando con datos guardados en el equipo.';
+    if (window.HTC?.Storage) HTC.Storage.actualizarIndicadorRed();
   }
 }
 

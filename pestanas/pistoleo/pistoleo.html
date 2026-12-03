@@ -10,21 +10,18 @@
   <div class="collapse mb-2" id="guiaRapidaCargaPistoleo">
     <div class="p-2 bg-light border rounded-3 small">
       <ul class="mb-0 ps-3" style="font-size:0.78rem;">
-        <li><strong>Paso 1 · Perfil:</strong> Elige <strong>LÍDER</strong> (consolida y exporta) o <strong>AUDITOR 1 / 2 / 3</strong>.</li>
-        <li><strong>Paso 2 · Sede y Empresa:</strong> Selecciona <strong>Tienda</strong> y <strong>Razón Social</strong>.</li>
-        <li><strong>Paso 3 · Archivo:</strong> Carga tu Excel (<code>.xls / .xlsx</code>) y toca <strong>Subir y Unir Mitades</strong>.</li>
+        <li><strong>Quien llega primero:</strong> Selecciona <strong>Tienda</strong> y <strong>Razón Social</strong>, sube el Excel de LIKE y toca <strong>📡 Subir Base Tienda</strong>.</li>
+        <li><strong>Quien llega de apoyo:</strong> Selecciona la misma <strong>Tienda</strong> y toca <strong>☁️ Sincronizar Nube</strong> para descargar la base y sumar en su carril sin pisarse.</li>
       </ul>
     </div>
   </div>
 
   <div class="row g-2 align-items-end">
-    <div class="col-6 col-md-2">
-      <label class="form-label small fw-bold mb-1">AUDITOR</label>
+    <div class="col-6 col-md-3">
+      <label class="form-label small fw-bold mb-1">CARRIL AUDITOR</label>
       <select id="selAuditorMitad" class="form-select form-select-sm fw-bold" onchange="cambiarAuditorActivoPistoleo(this.value)">
-        <option value="LIDER">👑 LÍDER</option>
-        <option value="AUDITOR 1" selected>AUDITOR 1</option>
-        <option value="AUDITOR 2">AUDITOR 2</option>
-        <option value="AUDITOR 3">AUDITOR 3</option>
+        <option value="AUDITOR 1">AUDITOR 1 · JOHAN</option>
+        <option value="AUDITOR 2">AUDITOR 2 · OSCAR</option>
       </select>
     </div>
     <div class="col-6 col-md-3">
@@ -38,20 +35,20 @@
         <option value="HTC">HTC</option>
       </select>
     </div>
-    <div class="col-12 col-md-4">
-      <label class="form-label small fw-bold mb-1">Tu mitad Excel (.xls / .xlsx)</label>
-      <input type="file" id="inputExcelLike" class="form-control form-control-sm" accept=".xls,.xlsx,.csv">
-    </div>
     <div class="col-12 col-md-3">
       <label class="form-label small fw-bold mb-1">Tienda</label>
       <select id="txtTiendaPistoleo" class="form-select form-select-sm fw-bold" onchange="cambiarTiendaActivaPistoleo(this.value)">
-        <option value="">Detectar del Excel...</option>
+        <option value="">Seleccionar tienda...</option>
       </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-bold mb-1">Excel LIKE (.xls / .xlsx)</label>
+      <input type="file" id="inputExcelLike" class="form-control form-control-sm" accept=".xls,.xlsx,.csv">
     </div>
   </div>
 
   <div class="d-flex flex-wrap gap-2 mt-2 align-items-center">
-    <button type="button" class="btn btn-primary btn-sm fw-bold rounded-pill px-3" onclick="subirYUnirMitadLike()">📡 Subir y Unir Mitades</button>
+    <button type="button" class="btn btn-primary btn-sm fw-bold rounded-pill px-3" onclick="subirYUnirMitadLike()">📡 Subir Base / Unir Carril</button>
     <button type="button" class="btn btn-outline-success btn-sm fw-bold rounded-pill px-3" onclick="unirseASesionVivo()">☁️ Sincronizar Nube</button>
     <span id="msgCargaLike" class="small fw-bold text-primary"></span>
   </div>
@@ -71,9 +68,16 @@
       </div>
     </div>
 
+    <!-- BARRA ÚNICA INTELIGENTE: Pistola sin teclado en celular + Botón Teclado Manual + Enter -->
     <div class="input-group input-group-lg mb-2">
-      <input type="text" id="inputPistolaBarcode" class="form-control fw-bold rounded-start-pill" placeholder="Pistolear código o serial..." autocomplete="off" onkeydown="if(event.key==='Enter'){ event.preventDefault(); procesarDisparoPistola(this.value); this.value=''; }">
-      <button type="button" class="btn text-white fw-bold px-4 rounded-end-pill" style="background:#7F50FF;" onclick="toggleEscanerCamara()">📷 Escáner</button>
+      <button type="button" id="btnToggleTecladoBarcode" class="btn btn-outline-secondary fw-bold rounded-start-pill px-3" onclick="alternarTecladoBarraPistoleo()" title="Activar teclado para digitar código manual">
+        ⌨️
+      </button>
+      <input type="text" id="inputPistolaBarcode" class="form-control fw-bold" inputmode="none" placeholder="Pistolear código o serial..." autocomplete="off" onkeydown="if(event.key==='Enter'){ event.preventDefault(); confirmarDisparoDesdeBarra(); }">
+      <button type="button" class="btn btn-outline-primary fw-bold px-3" onclick="confirmarDisparoDesdeBarra(true)" title="Agregar código digitado">
+        ➕
+      </button>
+      <button type="button" class="btn text-white fw-bold px-3 rounded-end-pill" style="background:#7F50FF;" onclick="toggleEscanerCamara()">📷 Escáner</button>
     </div>
 
     <div id="contenedorCamaraQR" class="d-none mb-2 p-2 border rounded-3 bg-light text-center">
@@ -216,12 +220,12 @@
     <div id="contenedorSublistaPistoleo"></div>
   </div>
 
-  <!-- BLOQUE 4: Cierre en Sheets y exportación CSV -->
+  <!-- BLOQUE 4: Cierre en Sheets y Exportación Excel Real (.xlsx 4 pestañas) -->
   <div class="card p-3 shadow-sm border-0 rounded-4">
     <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
       <div class="d-flex flex-wrap gap-2">
         <button type="button" id="btnCerrarTiendaSync" class="btn btn-success btn-sm fw-bold rounded-pill px-3" onclick="cerrarYEnviarAuditoriaTienda()">✅ Guardar Cierre en Sheets</button>
-        <button type="button" class="btn btn-outline-dark btn-sm fw-bold rounded-pill px-3" onclick="exportarActaPistoleoCSV()">📄 Exportar Acta CSV</button>
+        <button type="button" class="btn btn-primary btn-sm fw-bold rounded-pill px-3" onclick="exportarActaPistoleoExcelXLSX()">📊 Descargar Excel Cierre (.XLSX)</button>
       </div>
       <span id="msgCierrePistoleo" class="small fw-bold text-success"></span>
     </div>
@@ -246,10 +250,11 @@
     </div>
 
     <div class="p-2 border rounded-3 bg-white d-grid gap-1">
-      <div class="fw-bold small text-dark mb-1">🔄 Nube y Respaldos (.JSON)</div>
+      <div class="fw-bold small text-dark mb-1">🔄 Nube y Respaldo Blindado</div>
       <button type="button" id="btnSincronizarLider" class="btn btn-outline-primary btn-sm fw-bold" onclick="sincronizarYRefrescarLider()" data-bs-dismiss="offcanvas">🔄 Consolidar / Refrescar</button>
-      <button type="button" class="btn btn-outline-success btn-sm fw-bold" onclick="descargarBackupJSON()">💾 Guardar Backup (.JSON)</button>
-      <button type="button" class="btn btn-outline-secondary btn-sm fw-bold" onclick="restaurarBackupJSON()" data-bs-dismiss="offcanvas">📂 Restaurar Backup (.JSON)</button>
+      <div class="small text-muted px-1 py-1 bg-light rounded-2">
+        🛡️ Autoguardado blindado activo en equipo (IndexedDB) + cola automática a Google Sheets.
+      </div>
       <hr class="my-1">
       <button type="button" class="btn btn-outline-danger btn-sm fw-bold" onclick="reiniciarSesionPistoleo()" data-bs-dismiss="offcanvas">🗑️ Reiniciar conteo de esta sede</button>
     </div>

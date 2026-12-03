@@ -3,78 +3,133 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Comité Obsolescencia 4/4 & Auditoría | HTC</title>
+  <title>HTE AuditPro – Sistema Integral de Auditoría</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="css/global.css?v=82">
+  <link rel="stylesheet" href="css/global.css?v=91">
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
-<div id="pantallaIdentificacion" class="container py-3 py-md-5" style="max-width: 920px;">
+<div id="pantallaIdentificacion" class="container py-3 py-md-5" style="max-width: 960px;">
   <div class="row g-0 shadow-lg rounded-5 overflow-hidden bg-white align-items-stretch">
+    <!-- Panel izquierdo: Identidad y Reglas de Acceso -->
     <div class="col-12 col-md-5 welcome-hero-desktop d-flex flex-column justify-content-between p-4 p-md-5 text-white">
       <div>
-        <span class="badge bg-white text-dark fw-bold mb-3 px-3 py-1 rounded-pill" style="font-size: 0.78rem;">📦 HTC · 32 Tiendas</span>
-        <h1 class="fw-bold mb-2" style="letter-spacing: -0.6px; font-size: 2rem;">Control &<br>Comité 4/4</h1>
-        <p class="mb-0" style="opacity: 0.9; font-size: 0.95rem;">Auditoría física, pistoleo y gestión de obsolescencia en tiempo real.</p>
+        <span class="badge bg-white text-dark fw-bold mb-3 px-3 py-1 rounded-pill" style="font-size: 0.78rem;">📦 HTE · 35 Sedes Nacional</span>
+        <h1 class="fw-bold mb-2" style="letter-spacing: -0.6px; font-size: 1.85rem;">HTE AuditPro</h1>
+        <p class="fw-semibold mb-3" style="font-size: 0.95rem; opacity: 0.95;">Sistema Integral de Auditoría</p>
+        <p class="mb-0 small" style="opacity: 0.88;">Auditoría física en tiempo real, carriles paralelos sin pérdida de datos y decisión gerencial.</p>
       </div>
-      <div class="d-none d-md-block mt-4 pt-3 border-top border-white border-opacity-25 small" style="opacity: 0.85;">
-        Sistema unificado de validación en punto de venta y decisión gerencial.
+      <div class="mt-4 pt-3 border-top border-white border-opacity-25 small" style="opacity: 0.88;">
+        <div class="fw-bold mb-1">Reglas de Acceso:</div>
+        <ul class="ps-3 mb-0" style="font-size: 0.78rem;">
+          <li>Auditores acceden con carril independiente (Johan / Oscar) según ambiente asignado.</li>
+          <li>Bogotá y Regionales operan en entornos técnicos aislados.</li>
+          <li>Comité Gerencial accede exclusivamente a evaluación 4/4 y Panel ejecutivo.</li>
+        </ul>
       </div>
     </div>
 
+    <!-- Panel derecho: Dos Menús Desplegables Compactos -->
     <div class="col-12 col-md-7 p-4 p-md-5 bg-white">
-      <p class="text-muted fw-semibold mb-3" style="font-size: 0.92rem;">Selecciona tu perfil para ingresar</p>
-
-      <div class="text-start mb-2">
-        <small class="fw-bold text-uppercase text-muted" style="font-size: 0.72rem; letter-spacing: 0.6px;">Comité Gerencial</small>
-      </div>
-      <div class="row g-3 mb-4">
-        <div class="col-6">
-          <button type="button" class="btn-perfil w-100 d-flex flex-column p-3" onclick="identificarUsuario('OSMEL')">
-            <span style="font-size: 1.5rem;">👔</span>
-            <span class="fw-bold text-dark mt-2" style="font-size: 0.96rem;">Oswal</span>
-            <small class="text-muted" style="font-size: 0.75rem;">Gerente General</small>
-          </button>
-        </div>
-        <div class="col-6">
-          <button type="button" class="btn-perfil w-100 d-flex flex-column p-3" onclick="identificarUsuario('ANGELICA')">
-            <span style="font-size: 1.5rem;">👩‍💼</span>
-            <span class="fw-bold text-dark mt-2" style="font-size: 0.96rem;">Angélica</span>
-            <small class="text-muted" style="font-size: 0.75rem;">Gerente Admin.</small>
-          </button>
-        </div>
-        <div class="col-6">
-          <button type="button" class="btn-perfil w-100 d-flex flex-column p-3" onclick="identificarUsuario('ORLANDO')">
-            <span style="font-size: 1.5rem;">📈</span>
-            <span class="fw-bold text-dark mt-2" style="font-size: 0.96rem;">Orlando</span>
-            <small class="text-muted" style="font-size: 0.75rem;">Director Comercial</small>
-          </button>
-        </div>
-        <div class="col-6">
-          <button type="button" class="btn-perfil w-100 d-flex flex-column p-3" onclick="identificarUsuario('ANDRES')">
-            <span style="font-size: 1.5rem;">⚙️</span>
-            <span class="fw-bold text-dark mt-2" style="font-size: 0.96rem;">Andrés</span>
-            <small class="text-muted" style="font-size: 0.75rem;">Jefe de Bodega</small>
-          </button>
-        </div>
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <p class="text-muted fw-semibold mb-0" style="font-size: 0.92rem;">Selecciona un módulo para desplegar</p>
+        <span id="estadoSincInicio" class="badge bg-success rounded-pill">🟢 Sinc.</span>
       </div>
 
-      <div class="text-start mb-2">
-        <small class="fw-bold text-uppercase text-muted" style="font-size: 0.72rem; letter-spacing: 0.6px;">Auditoría en Tienda</small>
-      </div>
-      <button type="button" class="btn-perfil btn-johanoscar w-100 d-flex align-items-center justify-content-between py-2 px-4" onclick="identificarUsuario('AUDITOR_1')">
-        <div class="d-flex align-items-center gap-3 text-start">
-          <span style="font-size: 1.8rem;">🎯</span>
-          <div>
-            <span class="fw-bold d-block" style="font-size: 1.02rem;">AUDITOR 1 / AUDITOR 2</span>
-            <small style="font-size: 0.78rem; opacity: 0.92;">PISTOLEO, FOTOS Y CRUCES</small>
+      <!-- Alerta automática de conteos locales recuperables -->
+      <div id="alertaRecuperacionLocal" class="mb-3"></div>
+
+      <div class="accordion accordion-flush d-flex flex-column gap-3" id="accordionAccesoPrincipal">
+
+        <!-- MENÚ DESPLEGABLE 1: EJECUCIÓN DE AUDITORÍAS – 35 SEDES -->
+        <div class="accordion-item border rounded-4 overflow-hidden shadow-sm">
+          <h2 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold py-3 px-3 bg-light text-dark" type="button" data-bs-toggle="collapse" data-bs-target="#collapseEjecucionAuditorias" aria-expanded="false">
+              <span class="me-2">🎯</span> 1. Ejecución de auditorías – 35 sedes
+            </button>
+          </h2>
+          <div id="collapseEjecucionAuditorias" class="accordion-collapse collapse" data-bs-parent="#accordionAccesoPrincipal">
+            <div class="accordion-body p-3 bg-white">
+              <!-- Paso A: Selección única de Auditor -->
+              <div class="small fw-bold text-uppercase text-muted mb-2" style="font-size: 0.72rem; letter-spacing: 0.5px;">Paso 1 · Selecciona Auditor</div>
+              <div class="row g-2 mb-3">
+                <div class="col-6">
+                  <button type="button" id="btnSelAuditorJohan" class="btn btn-outline-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3" onclick="HTC.Auth.seleccionarAuditorBase('AUDITOR_1', 'JOHAN')">
+                    <span class="fw-bold" style="font-size: 0.9rem;">Auditor 1 – Johan</span>
+                    <small style="font-size: 0.72rem; opacity: 0.85;">Carril 1</small>
+                  </button>
+                </div>
+                <div class="col-6">
+                  <button type="button" id="btnSelAuditorOscar" class="btn btn-outline-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3" onclick="HTC.Auth.seleccionarAuditorBase('AUDITOR_2', 'OSCAR')">
+                    <span class="fw-bold" style="font-size: 0.9rem;">Auditor 2 – Oscar</span>
+                    <small style="font-size: 0.72rem; opacity: 0.85;">Carril 2</small>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Paso B: Selector progresivo de Ambiente de Trabajo -->
+              <div id="bloqueSelectorAmbiente" class="d-none border-top pt-3">
+                <div class="small fw-bold text-uppercase text-muted mb-2" style="font-size: 0.72rem; letter-spacing: 0.5px;">Paso 2 · Selecciona Ambiente de Trabajo</div>
+                <div class="d-grid gap-2">
+                  <button type="button" class="btn btn-primary fw-bold text-start d-flex justify-content-between align-items-center py-2 px-3 rounded-3" onclick="HTC.Auth.ingresarAmbienteBogota()">
+                    <span>🏙️ Bogotá y Soacha (21 sedes)</span>
+                    <span>→</span>
+                  </button>
+                  <button type="button" id="btnDesplegarRegionales" class="btn btn-outline-success fw-bold text-start d-flex justify-content-between align-items-center py-2 px-3 rounded-3" onclick="HTC.Auth.mostrarSelectorTiendasRegionales()">
+                    <span>🌴 Regionales nacionales (14 sedes)</span>
+                    <span>▾</span>
+                  </button>
+                </div>
+
+                <!-- Paso C: Listado progresivo de las 14 sedes regionales (sin UNISUR 2) -->
+                <div id="bloqueTiendasRegionales" class="d-none mt-3 p-2 bg-light border rounded-3">
+                  <label for="selectTiendaRegionalInicio" class="form-label small fw-bold text-success mb-1">Paso 3 · Selecciona Tienda Regional:</label>
+                  <div class="input-group input-group-sm">
+                    <select id="selectTiendaRegionalInicio" class="form-select fw-semibold"></select>
+                    <button type="button" class="btn btn-success fw-bold px-3" onclick="HTC.Auth.ingresarAmbienteRegional()">Entrar →</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-        <span class="fw-bold fs-4">→</span>
-      </button>
+
+        <!-- MENÚ DESPLEGABLE 2: COMITÉ DE DECISIONES -->
+        <div class="accordion-item border rounded-4 overflow-hidden shadow-sm">
+          <h2 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold py-3 px-3 bg-light text-dark" type="button" data-bs-toggle="collapse" data-bs-target="#collapseComiteDecisiones" aria-expanded="false">
+              <span class="me-2">📋</span> 2. Comité de decisiones
+            </button>
+          </h2>
+          <div id="collapseComiteDecisiones" class="accordion-collapse collapse" data-bs-parent="#accordionAccesoPrincipal">
+            <div class="accordion-body p-3 bg-white">
+              <div class="small fw-bold text-uppercase text-muted mb-2" style="font-size: 0.72rem; letter-spacing: 0.5px;">Integrantes Comité Gerencial</div>
+              <div class="row g-2 mb-3">
+                <div class="col-6">
+                  <button type="button" class="btn-perfil w-100 d-flex flex-column p-2 px-3" onclick="HTC.Auth.iniciarPerfil('COMITE', 'ANDRES', 'ANDRÉS')">
+                    <span class="fw-bold text-dark" style="font-size: 0.92rem;">⚙️ Andrés</span>
+                    <small class="text-muted" style="font-size: 0.72rem;">Jefe de Bodega</small>
+                  </button>
+                </div>
+                <div class="col-6">
+                  <button type="button" class="btn-perfil w-100 d-flex flex-column p-2 px-3" onclick="HTC.Auth.iniciarPerfil('COMITE', 'ORLANDO', 'ORLANDO')">
+                    <span class="fw-bold text-dark" style="font-size: 0.92rem;">📈 Orlando</span>
+                    <small class="text-muted" style="font-size: 0.72rem;">Director Comercial</small>
+                  </button>
+                </div>
+              </div>
+              <div class="input-group input-group-sm">
+                <input type="text" id="inputNombreComiteOtro" class="form-control" placeholder="Otro integrante Comité (ej. Oswal, Angélica)...">
+                <button type="button" class="btn btn-dark fw-semibold px-3" onclick="HTC.Auth.entrarComiteOtro()">Ingresar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
     </div>
   </div>
 </div>
@@ -83,10 +138,11 @@
   <div class="app-header mb-3">
     <div class="d-flex justify-content-between align-items-center gap-2">
       <div class="d-flex flex-wrap align-items-center gap-2">
-        <h5 class="fw-bold mb-0" style="letter-spacing: -0.3px;">HTC · Auditoría 32 Sedes</h5>
+        <h5 class="fw-bold mb-0" style="letter-spacing: -0.3px;">HTE AuditPro</h5>
         <span class="badge bg-white text-dark fw-bold rounded-pill px-3 py-1" id="badgeRolUsuario" style="font-size: 0.7rem;">👤 Sin identificar</span>
+        <span id="estadoSincGlobal" class="badge bg-success rounded-pill px-2 py-1" style="font-size: 0.7rem;">🟢 Sinc.</span>
       </div>
-      <button type="button" class="btn-cambiar-perfil-pro flex-shrink-0" onclick="cerrarSesionUsuario()">
+      <button type="button" class="btn-cambiar-perfil-pro flex-shrink-0" onclick="HTC.Auth.cerrarSesionPerfil()">
         <span>🔄</span> Cambiar perfil
       </button>
     </div>
@@ -102,11 +158,15 @@
       </button>
       <button class="nav-link" id="btnTabPistoleo" type="button" onclick="cambiarVistaPestana('pistoleo')">
         <span class="ico-tile">🎯</span>
-        <span>3. Pistoleo</span>
+        <span>3. Ejecución</span>
       </button>
       <button class="nav-link" id="btnTabDashboard" type="button" onclick="cambiarVistaPestana('panel')">
         <span class="ico-tile">📊</span>
         <span>4. Panel</span>
+      </button>
+      <button class="nav-link d-none" id="btnTabRegional" type="button" onclick="cambiarVistaPestana('regional')">
+        <span class="ico-tile">🌴</span>
+        <span>Auditoría Regional</span>
       </button>
     </div>
   </div>
@@ -117,6 +177,7 @@
   <div id="contenedor-fotos" class="d-none"></div>
   <div id="contenedor-pistoleo" class="d-none"></div>
   <div id="contenedor-panel" class="d-none"></div>
+  <div id="contenedor-regional" class="d-none"></div>
 </div>
 
 <div id="barraFlotanteComite" class="floating-nav-wrap d-none">
@@ -184,6 +245,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="js/core.js?v=82"></script>
+<script src="js/storage-blindado.js?v=91"></script>
+<script src="js/roles-inicio.js?v=91"></script>
+<script src="js/core.js?v=91"></script>
+<script src="js/operacion-pistoleo.js?v=91"></script>
+<script src="js/reportes-cierre.js?v=91"></script>
 </body>
 </html>

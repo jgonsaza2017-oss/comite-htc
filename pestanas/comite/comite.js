@@ -19,9 +19,12 @@ function poblarSucursales() {
 }
 
 function obtenerClaveVotoUsuario() {
-  if (['OSMEL', 'ANGELICA', 'ORLANDO', 'ANDRES'].includes(usuarioActivo)) {
-    return usuarioActivo;
-  }
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  const raw = String(perfil?.carril || usuarioActivo || '').trim().toUpperCase();
+  if (['OSMEL', 'OSWAL'].includes(raw)) return 'OSMEL';
+  if (['ANGELICA', 'ANGÉLICA'].includes(raw)) return 'ANGELICA';
+  if (raw === 'ORLANDO') return 'ORLANDO';
+  if (['ANDRES', 'ANDRÉS'].includes(raw)) return 'ANDRES';
   return '';
 }
 
@@ -91,6 +94,60 @@ function cambiarFotoPasarela(delta, totalFotos) {
   renderFichaComite();
 }
 
+function imprimirOrdenPDFComiteSedeActual() {
+  const sedeSel = document.getElementById('selSucursalComite')?.value || 'TODAS';
+  const itemActual = listaFiltrada[indiceComite];
+  const sucursalObjetivo = sedeSel !== 'TODAS' ? sedeSel : String(itemActual?.sucursal || '').trim().toUpperCase();
+
+  if (!sucursalObjetivo) {
+    return alert('Selecciona una sede específica para generar su Orden PDF.');
+  }
+
+  const itemsTienda = listaComite.filter(x => String(x.sucursal || '').trim().toUpperCase() === sucursalObjetivo);
+  const itemsConDecision = itemsTienda.filter(x => {
+    const c = String(x.consenso || '').toUpperCase();
+    return c.startsWith('APROBADO') || leerVotoDeItem(x, 'OSMEL') || leerVotoDeItem(x, 'ANGELICA') || leerVotoDeItem(x, 'ORLANDO') || leerVotoDeItem(x, 'ANDRES');
+  });
+
+  const baseImprimir = itemsConDecision.length ? itemsConDecision : itemsTienda;
+  if (!baseImprimir.length) {
+    return alert(`No hay ítems registrados para la sede ${sucursalObjetivo}.`);
+  }
+
+  const razonSocial = baseImprimir[0]?.razonSocial || 'HTC';
+  const formateados = baseImprimir.map(it => {
+    const votantes = [
+      leerVotoDeItem(it, 'OSMEL') ? `Oswal: ${leerVotoDeItem(it, 'OSMEL')}` : '',
+      leerVotoDeItem(it, 'ANGELICA') ? `Angélica: ${leerVotoDeItem(it, 'ANGELICA')}` : '',
+      leerVotoDeItem(it, 'ORLANDO') ? `Orlando: ${leerVotoDeItem(it, 'ORLANDO')}` : '',
+      leerVotoDeItem(it, 'ANDRES') ? `Andrés: ${leerVotoDeItem(it, 'ANDRES')}` : ''
+    ].filter(Boolean).join(' · ');
+
+    const decisionPrincipal = it.consenso && !it.consenso.startsWith('Pendiente')
+      ? it.consenso
+      : (leerVotoDeItem(it, 'OSMEL') || leerVotoDeItem(it, 'ANGELICA') || leerVotoDeItem(it, 'ORLANDO') || leerVotoDeItem(it, 'ANDRES') || 'PENDIENTE DE DEFINICIÓN');
+
+    return {
+      codigo: it.codigo,
+      descripcion: it.descripcion,
+      cantidad: it.cantidad || 1,
+      dias: it.dias || 0,
+      costoTotal: limpiarNumeroLike(it.costoTotal || (limpiarNumeroLike(it.costoUnit || 0) * (it.cantidad || 1))),
+      precioVenta: limpiarNumeroLike(it.precioVenta || 0),
+      observacion: `${it.estado || ''} — ${it.observacion || 'Sin observación'}`,
+      foto1: it.foto1 || it.foto2 || '',
+      decisionComite: decisionPrincipal,
+      votantes: votantes || 'Comité Gerencial HTC'
+    };
+  });
+
+  if (window.HTC?.Reportes?.generarOrdenPDFComite) {
+    HTC.Reportes.generarOrdenPDFComite(sucursalObjetivo, razonSocial, formateados);
+  } else {
+    alert('No se encontró el módulo reportes-cierre.js en la página.');
+  }
+}
+
 function renderFichaComite() {
   const cont = document.getElementById('tarjetaComiteActual');
   const barra = document.getElementById('barraFlotanteComite');
@@ -128,6 +185,7 @@ function renderFichaComite() {
 
   const costoUnit = limpiarNumeroLike(item.costoUnit || 0);
   const costoTotal = limpiarNumeroLike(item.costoTotal || (costoUnit * (item.cantidad || 1)));
+  const precioVenta = limpiarNumeroLike(item.precioVenta || 0);
 
   cont.innerHTML = `
     <div class="ficha-card p-3 mb-3">
@@ -137,9 +195,14 @@ function renderFichaComite() {
           <span class="pill-meta pill-store">${item.sucursal || 'SIN SEDE'}</span>
           <span class="pill-meta pill-days">${item.dias || 0} días</span>
         </div>
-        <span class="pill-meta ${votosCompletos ? 'status-aprobado' : 'status-progreso'}">
-          ${item.consenso || (votosCompletos ? '✓ Comité 4/4 Completo' : '⏳ En evaluación')}
-        </span>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2 fw-bold rounded-pill" style="font-size:0.72rem;" onclick="imprimirOrdenPDFComiteSedeActual()">
+            🖨️ Orden PDF Tienda
+          </button>
+          <span class="pill-meta ${votosCompletos ? 'status-aprobado' : 'status-progreso'}">
+            ${item.consenso || (votosCompletos ? '✓ Comité 4/4 Completo' : '⏳ En evaluación')}
+          </span>
+        </div>
       </div>
 
       <h6 class="fw-bold text-dark mb-2">${item.descripcion || 'Producto sin descripción'}</h6>
@@ -150,6 +213,7 @@ function renderFichaComite() {
         <span><strong>Costo unit:</strong> $${costoUnit.toLocaleString('es-CO')}</span>
         <span class="dato-sep">|</span>
         <span><strong>Total lote:</strong> $${costoTotal.toLocaleString('es-CO')}</span>
+        ${precioVenta > 0 ? `<span class="dato-sep">|</span><span><strong>PVP:</strong> $${precioVenta.toLocaleString('es-CO')}</span>` : ''}
       </div>
 
       <div class="pasarela-box mb-3">
@@ -205,7 +269,9 @@ function renderFichaComite() {
   `;
 
   if (counterEl) counterEl.innerText = `${indiceComite + 1} de ${listaFiltrada.length}`;
-  if (barra && vistaActual === 'comite' && usuarioActivo && usuarioActivo !== 'JOHAN_OSCAR') {
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  const esComite = perfil ? perfil.tipo === 'COMITE' : (!usuarioActivo.startsWith('AUDITOR') && usuarioActivo !== 'REGIONAL');
+  if (barra && vistaActual === 'comite' && usuarioActivo && esComite) {
     barra.classList.remove('d-none');
   }
 }
@@ -228,7 +294,7 @@ async function emitirVotoComite(decision) {
   if (!item) return;
   const claveVoto = obtenerClaveVotoUsuario();
   if (!claveVoto) {
-    alert('Selecciona un perfil del Comité Gerencial para emitir un voto.');
+    alert('Selecciona un perfil del Comité Gerencial (Oswal, Angélica, Orlando o Andrés) para emitir un voto.');
     return;
   }
 

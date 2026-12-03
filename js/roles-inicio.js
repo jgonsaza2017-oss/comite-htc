@@ -1,0 +1,208 @@
+/**
+ * HTE AuditPro - Control de Acceso Progresivo, Roles Únicos y Ambientes Aislados
+ */
+window.HTC = window.HTC || {};
+
+HTC.Auth = (() => {
+  // 21 Sedes Bogotá y Soacha
+  const TIENDAS_BOGOTA = [
+    'SANTA LIBRADA', 'YOMASA', 'DIANA TURBAY', 'UNISUR 1', 'UNISUR 2',
+    'ALTAVISTA', 'CENTRO PORVENIR', 'SUBA RINCÓN', 'LUCERO',
+    'CC ATALAYAS', 'ATALAYAS 2', 'CENTRO MAYOR', 'CC PLAZA DE LAS AMÉRICAS',
+    'CC TINTAL', 'RESTREPO 2', 'RESTREPO 3', 'JUAN REY',
+    'LTE LA VICTORIA', 'BOSA JARDÍN', 'EL ENSUEÑO', 'LTE BOSA HOLANDA'
+  ];
+
+  // 14 Sedes Regionales Nacionales (UNISUR 2 excluido)
+  const TIENDAS_REGIONALES = [
+    'SANTO DOMINGO', 'ARMENIA 2', 'ZIPAQUIRA', 'SIMIJACA', 'UBATE',
+    'LA GRAN VIA', 'RIOHACHA', 'BELLO', 'BUGA', 'ANAPOIMA',
+    'CIRCASIA', 'GIRARDOT', 'TOCAIMA', 'LA MESA 2'
+  ];
+
+  let auditorPreseleccionado = null; // { carril: 'AUDITOR_1' | 'AUDITOR_2', nombre: 'JOHAN' | 'OSCAR' }
+  let sesionUsuario = JSON.parse(sessionStorage.getItem('htc_sesion_activa') || 'null');
+
+  function seleccionarAuditorBase(carril, nombre) {
+    auditorPreseleccionado = { carril, nombre };
+
+    const btnJohan = document.getElementById('btnSelAuditorJohan');
+    const btnOscar = document.getElementById('btnSelAuditorOscar');
+    if (btnJohan) {
+      btnJohan.className = carril === 'AUDITOR_1'
+        ? 'btn btn-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3 shadow-sm'
+        : 'btn btn-outline-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3';
+    }
+    if (btnOscar) {
+      btnOscar.className = carril === 'AUDITOR_2'
+        ? 'btn btn-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3 shadow-sm'
+        : 'btn btn-outline-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3';
+    }
+
+    const bloqueAmb = document.getElementById('bloqueSelectorAmbiente');
+    if (bloqueAmb) bloqueAmb.classList.remove('d-none');
+  }
+
+  function mostrarSelectorTiendasRegionales() {
+    const bloqueReg = document.getElementById('bloqueTiendasRegionales');
+    const selReg = document.getElementById('selectTiendaRegionalInicio');
+    if (!bloqueReg || !selReg) return;
+
+    selReg.innerHTML = '<option value="">-- Elige sede regional --</option>' +
+      TIENDAS_REGIONALES.map(t => `<option value="${t}">${t}</option>`).join('');
+    bloqueReg.classList.remove('d-none');
+    selReg.focus();
+  }
+
+  async function ingresarAmbienteBogota() {
+    if (!auditorPreseleccionado) {
+      alert('Selecciona primero Auditor 1 – Johan o Auditor 2 – Oscar.');
+      return;
+    }
+    await iniciarPerfil('AUDITOR_BOGOTA', auditorPreseleccionado.carril, auditorPreseleccionado.nombre);
+  }
+
+  async function ingresarAmbienteRegional() {
+    if (!auditorPreseleccionado) {
+      alert('Selecciona primero Auditor 1 – Johan o Auditor 2 – Oscar.');
+      return;
+    }
+    const selReg = document.getElementById('selectTiendaRegionalInicio');
+    const tiendaRegional = (selReg ? selReg.value : '').trim().toUpperCase();
+    if (!tiendaRegional || !TIENDAS_REGIONALES.includes(tiendaRegional)) {
+      alert('Selecciona una de las 14 tiendas regionales para continuar.');
+      if (selReg) selReg.focus();
+      return;
+    }
+    await iniciarPerfil('REGIONAL', auditorPreseleccionado.carril, auditorPreseleccionado.nombre, tiendaRegional);
+  }
+
+  async function iniciarPerfil(tipo, carril, nombreVisible, tiendaRegionalAsignada = '') {
+    sesionUsuario = {
+      tipo, // 'AUDITOR_BOGOTA' | 'REGIONAL' | 'COMITE'
+      carril, // 'AUDITOR_1' | 'AUDITOR_2' | nombre miembro comité
+      nombre: nombreVisible,
+      ambiente: tipo === 'REGIONAL' ? 'REGIONAL' : (tipo === 'AUDITOR_BOGOTA' ? 'BOGOTA' : 'COMITE'),
+      tiendaRegional: tiendaRegionalAsignada,
+      ingresoEn: new Date().toISOString()
+    };
+    sessionStorage.setItem('htc_sesion_activa', JSON.stringify(sesionUsuario));
+    localStorage.setItem('htc_usuario', carril);
+
+    if (typeof identificarUsuario === 'function') {
+      await identificarUsuario(carril);
+    }
+    if (tipo === 'AUDITOR_BOGOTA') {
+      aplicarFiltroTiendasPorRol();
+    }
+  }
+
+  function entrarComiteOtro() {
+    const input = document.getElementById('inputNombreComiteOtro');
+    const nombre = (input ? input.value : '').trim();
+    if (!nombre) {
+      alert('Escribe tu nombre para ingresar al Comité de Decisiones.');
+      if (input) input.focus();
+      return;
+    }
+    iniciarPerfil('COMITE', nombre.toUpperCase(), nombre.toUpperCase());
+  }
+
+  function cerrarSesionPerfil() {
+    sessionStorage.removeItem('htc_sesion_activa');
+    sesionUsuario = null;
+    auditorPreseleccionado = null;
+
+    document.getElementById('bloqueSelectorAmbiente')?.classList.add('d-none');
+    document.getElementById('bloqueTiendasRegionales')?.classList.add('d-none');
+    const btnJohan = document.getElementById('btnSelAuditorJohan');
+    const btnOscar = document.getElementById('btnSelAuditorOscar');
+    if (btnJohan) btnJohan.className = 'btn btn-outline-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3';
+    if (btnOscar) btnOscar.className = 'btn btn-outline-primary w-100 d-flex flex-column p-2 px-3 text-start rounded-3';
+
+    if (typeof cerrarSesionUsuario === 'function') {
+      cerrarSesionUsuario();
+    }
+  }
+
+  function aplicarFiltroTiendasPorRol() {
+    if (sesionUsuario?.tipo !== 'AUDITOR_BOGOTA') return;
+
+    const selects = document.querySelectorAll('select[id*="Tienda"], select[id*="Sucursal"], #selectTiendaPistoleo, #txtTiendaPistoleo');
+    selects.forEach(sel => {
+      if (!sel || sel.id === 'selectTiendaRegionalInicio') return;
+      const opcionesExistentes = new Set(Array.from(sel.options).map(o => o.value.trim().toUpperCase()));
+      TIENDAS_BOGOTA.forEach(tienda => {
+        if (!opcionesExistentes.has(tienda)) {
+          const opt = document.createElement('option');
+          opt.value = tienda;
+          opt.textContent = tienda;
+          sel.appendChild(opt);
+        }
+      });
+
+      Array.from(sel.options).forEach(opt => {
+        const val = opt.value.trim().toUpperCase();
+        if (!val || val === 'TODAS') return;
+        const esReg = TIENDAS_REGIONALES.includes(val);
+        const esBog = TIENDAS_BOGOTA.includes(val);
+        if (esReg || esBog) {
+          opt.hidden = !esBog;
+        }
+      });
+    });
+  }
+
+  async function verificarRespaldosRecuperables() {
+    const contenedor = document.getElementById('alertaRecuperacionLocal');
+    if (!contenedor || !window.HTC?.Storage) return;
+    const sesiones = await HTC.Storage.listarSesionesLocales();
+    const activas = sesiones.filter(s => s && s.sesion && Array.isArray(s.sesion.items) && s.sesion.items.length > 0 && TIENDAS_BOGOTA.includes(String(s.sucursal).trim().toUpperCase()));
+    if (!activas.length) {
+      contenedor.innerHTML = '';
+      return;
+    }
+    contenedor.innerHTML = activas.map(s => `
+      <div class="alert alert-info d-flex justify-content-between align-items-center py-2 px-3 mb-2 shadow-sm rounded-4">
+        <div class="small">
+          <strong>♻️ Conteo Bogotá guardado:</strong> ${s.sucursal}
+          <span class="badge bg-dark ms-1">${s.totalItems} refs</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="HTC.Auth.retomarConteoLocal('${s.sucursal}')">
+          Continuar
+        </button>
+      </div>
+    `).join('');
+  }
+
+  async function retomarConteoLocal(sucursal) {
+    if (!sesionUsuario) {
+      await iniciarPerfil('AUDITOR_BOGOTA', 'AUDITOR_1', 'JOHAN');
+    }
+    const sesion = await HTC.Storage.recuperarSesion(sucursal);
+    if (sesion && typeof sesionPistoleo !== 'undefined') {
+      window.sesionPistoleo = sesion;
+      if (typeof restaurarUIPistoleo === 'function') restaurarUIPistoleo();
+    }
+  }
+
+  function getUsuarioActual() {
+    return sesionUsuario;
+  }
+
+  return {
+    TIENDAS_BOGOTA,
+    TIENDAS_REGIONALES,
+    seleccionarAuditorBase,
+    mostrarSelectorTiendasRegionales,
+    ingresarAmbienteBogota,
+    ingresarAmbienteRegional,
+    iniciarPerfil,
+    entrarComiteOtro,
+    cerrarSesionPerfil,
+    aplicarFiltroTiendasPorRol,
+    verificarRespaldosRecuperables,
+    retomarConteoLocal,
+    getUsuarioActual
+  };
+})();

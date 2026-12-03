@@ -15,6 +15,7 @@ var html5QrScanner = null;
 var syncVivoEnCurso = false;
 var intervaloSyncPistoleo = window.intervaloSyncPistoleo || null;
 var soloObsolescenciaActivo = localStorage.getItem('htc_solo_obsolescencia') === '1';
+var tecladoManualBarraActivo = false;
 
 const cumpleFiltroModoPistoleo = (it) => !soloObsolescenciaActivo || Number(it.dias || 0) >= MIN_DIAS_COMITE;
 
@@ -30,6 +31,7 @@ const normSuc = (n) => {
   if (/^(LTE VICTORIA|LA VICTORIA)$/.test(base)) return 'LTE LA VICTORIA';
   if (/^(BOSA HOLANDA)$/.test(base)) return 'LTE BOSA HOLANDA';
   if (/^(PLAZA DE LAS AMERICAS|CC PLAZA AMERICAS)$/.test(base)) return 'CC PLAZA DE LAS AMERICAS';
+  if (/^(PORVENIR)$/.test(base)) return 'CENTRO PORVENIR';
   return base;
 };
 
@@ -60,34 +62,72 @@ function parsearNumeroLikeSeguro(val) {
 }
 
 // ============================================================================
-// 2. CATÁLOGO COMPLETO DE TIENDAS, PERFIL, RAZÓN SOCIAL Y AUTO-BACKUP
+// 2. BARRA ÚNICA INTELIGENTE (PISTOLA SIN TECLADO MÓVIL + TECLADO MANUAL)
+// ============================================================================
+function alternarTecladoBarraPistoleo(forzarEstado) {
+  const inp = document.getElementById('inputPistolaBarcode');
+  const btn = document.getElementById('btnToggleTecladoBarcode');
+  if (!inp) return;
+
+  tecladoManualBarraActivo = typeof forzarEstado === 'boolean' ? forzarEstado : !tecladoManualBarraActivo;
+  if (tecladoManualBarraActivo) {
+    inp.setAttribute('inputmode', 'text');
+    inp.placeholder = 'Escribe código o serial y presiona Enter...';
+    if (btn) btn.className = 'btn btn-warning text-dark fw-bold rounded-start-pill px-3';
+  } else {
+    inp.setAttribute('inputmode', 'none');
+    inp.placeholder = 'Pistolear código o serial...';
+    if (btn) btn.className = 'btn btn-outline-secondary fw-bold rounded-start-pill px-3';
+  }
+  inp.focus();
+}
+
+function confirmarDisparoDesdeBarra(esBotonManual = false) {
+  const inp = document.getElementById('inputPistolaBarcode');
+  if (!inp) return;
+  const val = inp.value;
+  inp.value = '';
+  const modo = (esBotonManual || tecladoManualBarraActivo) ? 'MANUAL' : 'PISTOLA';
+  if (val && val.trim()) {
+    procesarDisparoPistola(val, modo);
+  }
+  if (tecladoManualBarraActivo) {
+    alternarTecladoBarraPistoleo(false);
+  } else {
+    inp.focus();
+  }
+}
+
+// ============================================================================
+// 3. CATÁLOGO COMPLETO DE TIENDAS, PERFIL, RAZÓN SOCIAL Y PERSISTENCIA BLINDADA
 // ============================================================================
 function poblarTodasLasTiendasPistoleo() {
   const sel = document.getElementById('txtTiendaPistoleo');
   if (!sel) return;
   const actual = normSuc(sel.value || sesionPistoleo?.sucursal || localStorage.getItem('htc_tienda_activa') || '');
 
-  const sedesBase = [
-    'ALTAVISTA', 'BOSA CENTRO', 'BOSA JARDIN', 'BOSA LAURELES', 'BOSA LIBERTAD',
-    'CC PLAZA DE LAS AMERICAS', 'CHAPINERO', 'FONTIBON', 'KENNEDY', 'LTE BOSA HOLANDA',
-    'LTE LA VICTORIA', 'PATIO BONITO', 'PORVENIR', 'QUIRIGUA', 'RESTREPO',
-    'SAN VICTORINO', 'SOACHA CENTRO', 'SUBA', 'VENECIA', '20 DE JULIO'
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  const soloRegional = perfil?.tipo === 'REGIONAL';
+
+  const sedesBogota = window.HTC?.Auth?.TIENDAS_BOGOTA || [
+    'SANTA LIBRADA', 'YOMASA', 'DIANA TURBAY', 'UNISUR 1', 'UNISUR 2',
+    'ALTAVISTA', 'CENTRO PORVENIR', 'SUBA RINCÓN', 'LUCERO',
+    'CC ATALAYAS', 'ATALAYAS 2', 'CENTRO MAYOR', 'CC PLAZA DE LAS AMÉRICAS',
+    'CC TINTAL', 'RESTREPO 2', 'RESTREPO 3', 'JUAN REY',
+    'LTE LA VICTORIA', 'BOSA JARDÍN', 'EL ENSUEÑO', 'LTE BOSA HOLANDA'
   ];
 
-  const sedesGuardadasLocal = Object.keys(localStorage)
-    .filter(k => k.startsWith('htc_sesion_sede_') || k.startsWith('htc_autobackup_'))
-    .map(k => k.replace(/^htc_(sesion_sede|autobackup)_/, '').replace(/_/g, ' '));
+  const sedesRegionales = window.HTC?.Auth?.TIENDAS_REGIONALES || [
+    'SANTO DOMINGO', 'ARMENIA 2', 'ZIPAQUIRA', 'SIMIJACA', 'UBATE',
+    'LA GRAN VIA', 'RIOHACHA', 'BELLO', 'BUGA', 'ANAPOIMA',
+    'CIRCASIA', 'GIRARDOT', 'TOCAIMA', 'LA MESA 2'
+  ];
 
-  const tiendasSet = new Set([
-    ...sedesBase,
-    ...sedesGuardadasLocal,
-    ...(typeof SUCURSALES_HTC !== 'undefined' && Array.isArray(SUCURSALES_HTC) ? SUCURSALES_HTC : []),
-    ...(typeof datosGlobales !== 'undefined' && Array.isArray(datosGlobales) ? datosGlobales.map(r => r.sucursal) : []),
-    actual
-  ].map(normSuc).filter(Boolean));
+  const basePermitida = soloRegional ? sedesRegionales : sedesBogota;
+  const tiendasSet = new Set(basePermitida.map(normSuc).filter(Boolean));
 
   const ordenadas = [...tiendasSet].sort((a, b) => a.localeCompare(b));
-  sel.innerHTML = '<option value="">Detectar del Excel...</option>' +
+  sel.innerHTML = '<option value="">Seleccionar tienda...</option>' +
     ordenadas.map(t => `<option value="${t}">${t}</option>`).join('');
 
   if (actual && tiendasSet.has(actual)) {
@@ -107,15 +147,24 @@ function seleccionarTiendaEnDropdown(nombreTienda) {
   localStorage.setItem('htc_tienda_activa', norm);
 }
 
-function cambiarTiendaActivaPistoleo(valor) {
+async function cambiarTiendaActivaPistoleo(valor) {
   const suc = normSuc(valor);
   localStorage.setItem('htc_tienda_activa', suc);
   if (!suc) return;
   if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
     localStorage.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify(sesionPistoleo));
+    if (window.HTC?.Storage) await HTC.Storage.guardarSesion(sesionPistoleo);
   }
-  const raw = localStorage.getItem(claveSesionPorSede(suc));
-  const guardada = raw ? JSON.parse(raw) : null;
+
+  let guardada = null;
+  if (window.HTC?.Storage) {
+    guardada = await HTC.Storage.recuperarSesion(suc);
+  }
+  if (!guardada) {
+    const raw = localStorage.getItem(claveSesionPorSede(suc));
+    guardada = raw ? JSON.parse(raw) : null;
+  }
+
   if (guardada?.items?.length) {
     sesionPistoleo = guardada;
     guardarSesionPistoleoLocal();
@@ -131,7 +180,13 @@ function cambiarTiendaActivaPistoleo(valor) {
   enfocarPistola();
 }
 
-const obtenerAuditorActivoPistoleo = () => (document.getElementById('selAuditorMitad')?.value || localStorage.getItem('htc_auditor_activo') || 'AUDITOR 1').trim().toUpperCase();
+const obtenerAuditorActivoPistoleo = () => {
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+  if (perfil && (perfil.carril === 'AUDITOR_1' || perfil.carril === 'AUDITOR_2')) {
+    return perfil.carril.replace('_', ' ');
+  }
+  return (document.getElementById('selAuditorMitad')?.value || localStorage.getItem('htc_auditor_activo') || 'AUDITOR 1').trim().toUpperCase();
+};
 
 function cambiarAuditorActivoPistoleo(valor) {
   const aud = String(valor || 'AUDITOR 1').trim().toUpperCase();
@@ -148,7 +203,7 @@ function cambiarRazonSocialPistoleo(valor) {
 
 function restaurarAuditorActivoUI() {
   poblarTodasLasTiendasPistoleo();
-  const aud = localStorage.getItem('htc_auditor_activo');
+  const aud = obtenerAuditorActivoPistoleo();
   const selAud = document.getElementById('selAuditorMitad');
   if (selAud && aud && [...selAud.options].some(o => o.value === aud)) selAud.value = aud;
   const rs = sesionPistoleo?.razonSocial || localStorage.getItem('htc_razon_social_activa') || '';
@@ -176,17 +231,25 @@ function guardarEstadoDeshacerLocal() {
 function guardarSesionPistoleoLocal() {
   if (!sesionPistoleo) return;
   sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal);
-  localStorage.setItem('htc_sesion_pistoleo', JSON.stringify(sesionPistoleo));
-  const key = claveSesionPorSede(sesionPistoleo.sucursal);
-  if (key) localStorage.setItem(key, JSON.stringify(sesionPistoleo));
-  guardarAutoBackupSeguro();
+  if (window.HTC?.Storage) {
+    HTC.Storage.guardarSesion(sesionPistoleo);
+  }
+  try {
+    const ligera = {
+      ...sesionPistoleo,
+      items: (sesionPistoleo.items || []).map(({ foto1, foto2, ...resto }) => resto)
+    };
+    localStorage.setItem('htc_sesion_pistoleo', JSON.stringify(ligera));
+    const key = claveSesionPorSede(sesionPistoleo.sucursal);
+    if (key) localStorage.setItem(key, JSON.stringify(ligera));
+  } catch (e) {}
 }
 
 const marcarPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.add(c); localStorage.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
 const quitarMarcaPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.delete(c); localStorage.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
 
 // ============================================================================
-// 3. CÁLCULO DE FALTANTES, BAJAS Y CONSOLIDACIÓN ENTRE AUDITORES
+// 4. CÁLCULO DE FALTANTES, BAJAS Y CONSOLIDACIÓN ENTRE AUDITORES
 // ============================================================================
 function calcularUnidadesBajaItem(it) {
   const sBaja = (it.serialesBaja || []).length;
@@ -252,6 +315,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
         ...it, codigo: cod, descripcion: repararCodificacionTextoHTC(it.descripcion),
         familia: normCat(it.familia, 'SIN FAMILIA'), categoria: normCat(it.categoria, 'SIN CATEGORIA'),
         cantTeorica: serTeo.length || Number(it.cantTeorica || 0), cantFisica: Number(it.cantFisica || 0),
+        precioVenta: Number(it.precioVenta || it.precio || 0),
         fisicoPorAuditor: { ...(it.fisicoPorAuditor || {}) }, costosPorSerial: { ...(it.costosPorSerial || {}) },
         serialesTeoricos: serTeo, serialesEscaneados: serEsc, serialesBaja: serBaja,
         foto1: f1, foto2: f2, fotoSolicitadaPLU: yaPedida
@@ -283,6 +347,7 @@ function consolidarSesionesInventarioTotal(base, entrante) {
     }
     act.dias = Math.max(Number(act.dias || 0), Number(it.dias || 0));
     if (Number(it.costoUnit || 0) > 0 && !act.costoUnit) act.costoUnit = Number(it.costoUnit);
+    if (Number(it.precioVenta || it.precio || 0) > 0 && !act.precioVenta) act.precioVenta = Number(it.precioVenta || it.precio);
     if (!act.foto1 && f1) act.foto1 = f1;
     if (!act.foto2 && f2) act.foto2 = f2;
     if (yaPedida || act.foto1 || act.foto2) act.fotoSolicitadaPLU = true;
@@ -318,20 +383,29 @@ function consolidarSesionesInventarioTotal(base, entrante) {
 }
 
 // ============================================================================
-// 4. INICIALIZACIÓN, AUTO-RECUPERACIÓN DE SESIÓN Y SINCRONIZACIÓN EN VIVO
+// 5. INICIALIZACIÓN, AUTO-RECUPERACIÓN DE SESIÓN Y SINCRONIZACIÓN EN VIVO
 // ============================================================================
-function inicializarModuloPistoleo() {
+async function inicializarModuloPistoleo() {
   if (!sesionPistoleo?.items?.length) {
     const tiendaAct = normSuc(localStorage.getItem('htc_tienda_activa') || '');
-    const kSede = tiendaAct ? claveSesionPorSede(tiendaAct) : '';
-    const rawSede = kSede ? localStorage.getItem(kSede) : null;
-    if (rawSede) {
-      const parsed = JSON.parse(rawSede);
-      if (parsed?.items?.length) { sesionPistoleo = parsed; guardarSesionPistoleoLocal(); }
+    if (tiendaAct && window.HTC?.Storage) {
+      const recIDB = await HTC.Storage.recuperarSesion(tiendaAct);
+      if (recIDB?.items?.length) {
+        sesionPistoleo = recIDB;
+        guardarSesionPistoleoLocal();
+      }
+    }
+    if (!sesionPistoleo?.items?.length && tiendaAct) {
+      const kSede = claveSesionPorSede(tiendaAct);
+      const rawSede = kSede ? localStorage.getItem(kSede) : null;
+      if (rawSede) {
+        const parsed = JSON.parse(rawSede);
+        if (parsed?.items?.length) { sesionPistoleo = parsed; guardarSesionPistoleoLocal(); }
+      }
     }
   }
   restaurarAuditorActivoUI();
-  setTimeout(poblarTodasLasTiendasPistoleo, 1500);
+  setTimeout(poblarTodasLasTiendasPistoleo, 800);
   aplicarEtiquetasMinDiasPistoleo();
   if (sesionPistoleo?.items?.length) { sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal); restaurarUIPistoleo(); }
   const bdgInit = document.getElementById('badgeSyncVivoPistoleo');
@@ -405,6 +479,7 @@ function subirYUnirMitadLike() {
 
         const dias = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Dias en inventario', 'Días en inventario', 'Antiguedad', 'Antigüedad']) || 0);
         const costo = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Costo de compra', 'Costo']) || 0);
+        const precioVenta = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Precio de venta', 'Precio Venta', 'PVP', 'Precio', 'Valor Venta']) || 0);
         const estadoExcel = String(obtenerCampoFilaLike(clean, ['Novedades(estado)', 'Estado']) || '').trim();
         const obsExcel = String(obtenerCampoFilaLike(clean, ['Observacion', 'Observación']) || '').trim();
         const cantFila = parsearNumeroLikeSeguro(obtenerCampoFilaLike(clean, ['Existencias', 'Existencia', 'Cantidad']) || 1) || 1;
@@ -416,13 +491,14 @@ function subirYUnirMitadLike() {
             familia: normCat(obtenerCampoFilaLike(clean, ['Familia']), 'SIN FAMILIA'),
             cantTeorica: 0, cantFisica: 0, fisicoPorAuditor: {}, costosPorSerial: {},
             serialesTeoricos: [], serialesEscaneados: [], serialesBaja: [],
-            dias, costoUnit: costo, estado: estadoExcel || 'Bueno / funcional',
+            dias, costoUnit: costo, precioVenta, estado: estadoExcel || 'Bueno / funcional',
             observacion: obsExcel || 'Caja deteriorada y con polvo.', obsAdicional: '', esEstadoOtro: false,
             fotoSolicitadaPLU: estadoExcel.toUpperCase() === 'BAJA' || plusConFotoPedida.has(codigo), foto1: '', foto2: ''
           };
         }
         if (dias > mapa[codigo].dias) mapa[codigo].dias = dias;
         if (costo > 0 && !mapa[codigo].costoUnit) mapa[codigo].costoUnit = costo;
+        if (precioVenta > 0 && !mapa[codigo].precioVenta) mapa[codigo].precioVenta = precioVenta;
         if (serial && serial !== 'NAN' && serial !== 'NONE') {
           if (!mapa[codigo].serialesTeoricos.includes(serial)) mapa[codigo].serialesTeoricos.push(serial);
           mapa[codigo].costosPorSerial[serial] = costo;
@@ -438,8 +514,9 @@ function subirYUnirMitadLike() {
       if (rsDetectada) localStorage.setItem('htc_razon_social_activa', rsDetectada);
 
       let sesionNueva = { sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
-      const previaRaw = localStorage.getItem(claveSesionPorSede(sucursalFinal));
-      const sesionPrevia = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal) ? sesionPistoleo : (previaRaw ? JSON.parse(previaRaw) : null);
+      const sesionPrevia = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
+        ? sesionPistoleo
+        : (window.HTC?.Storage ? await HTC.Storage.recuperarSesion(sucursalFinal) : null);
       if (sesionPrevia && normSuc(sesionPrevia.sucursal) === sucursalFinal) sesionNueva = consolidarSesionesInventarioTotal(sesionPrevia, sesionNueva);
 
       sesionPistoleo = sesionNueva;
@@ -473,7 +550,10 @@ async function unirseASesionVivo() {
     const data = await (await fetch(API_URL)).json();
     if (!data.sesionVivo?.items?.length) { msg.innerText = '⚠️ Aún no hay inventario cargado en la nube.'; return; }
     const sucRem = normSuc(data.sesionVivo.sucursal);
-    if (sucSel && sucRem && sucSel !== sucRem) { msg.innerText = `⚠️ En la nube está activa ${sucRem}, pero trabajas en ${sucSel}.`; return; }
+    if (sucSel && sucRem && sucSel !== sucRem) {
+      msg.innerText = `⚠️ En la nube está cargada ${sucRem}, pero tienes seleccionada ${sucSel}. Selecciona ${sucRem} para unirte.`;
+      return;
+    }
     sesionPistoleo = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucRem) ? consolidarSesionesInventarioTotal(sesionPistoleo, data.sesionVivo) : consolidarSesionesInventarioTotal(null, data.sesionVivo);
     guardarSesionPistoleoLocal();
     restaurarUIPistoleo();
@@ -485,7 +565,24 @@ async function unirseASesionVivo() {
 
 function enviarDisparoEnVivo(payload) {
   if (!sesionPistoleo?.sucursal) return;
-  fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'sync_disparo_vivo', sucursal: normSuc(sesionPistoleo.sucursal), auditor: obtenerAuditorActivoPistoleo(), ...payload }) })
+  const aud = obtenerAuditorActivoPistoleo();
+  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+
+  if (window.HTC?.Storage && payload.codigo) {
+    HTC.Storage.encolarLectura({
+      sucursal: normSuc(sesionPistoleo.sucursal),
+      carril: aud.replace(/\s+/g, '_'),
+      auditor: perfil?.nombre || aud,
+      codigo: payload.codigo,
+      descripcion: payload.descripcion || '',
+      delta: payload.tipo === 'DESHACER_ITEM' ? -1 : 1,
+      modo: payload.modo || 'PISTOLA',
+      estado: payload.estado || 'Bueno / funcional',
+      observacion: payload.observacion || ''
+    });
+  }
+
+  fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'sync_disparo_vivo', sucursal: normSuc(sesionPistoleo.sucursal), auditor: aud, ...payload }) })
     .then(r => r.json())
     .then(res => { if (res.ok && res.sesion && normSuc(res.sesion.sucursal) === normSuc(sesionPistoleo?.sucursal)) fusionarProgresoEnVivo(res.sesion); })
     .catch(() => {});
@@ -505,7 +602,7 @@ function fusionarProgresoEnVivo(remoto) {
 }
 
 // ============================================================================
-// 5. CONTROLES DE MODO (OBSOLESCENCIA, FOTOS, DÍAS Y REINICIO)
+// 6. CONTROLES DE MODO (OBSOLESCENCIA, FOTOS, DÍAS Y REINICIO)
 // ============================================================================
 function actualizarBotonFotosUI() {
   const btn = document.getElementById('btnToggleFotos120');
@@ -581,7 +678,7 @@ function restaurarUIPistoleo() {
 }
 
 // ============================================================================
-// 6. PROCESAMIENTO DE PISTOLEO, BAJA Y DESHACER
+// 7. PROCESAMIENTO DE PISTOLEO, BAJA Y DESHACER
 // ============================================================================
 function reproducirBeep(tipo) {
   try {
@@ -594,7 +691,7 @@ function reproducirBeep(tipo) {
   } catch (e) {}
 }
 
-function procesarDisparoPistola(valorRaw) {
+function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
   const lecturaNorm = normalizarClavePistoleo(valorRaw);
   const lecturaSinPar = normalizarClavePistoleo(String(valorRaw || '').split('(')[0]);
   if (!lecturaNorm || !sesionPistoleo) return;
@@ -678,7 +775,7 @@ function procesarDisparoPistola(valorRaw) {
   actualizarKPIsPistoleo();
   const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
   if (txtBusq) buscarProductoPistoleado(txtBusq);
-  enviarDisparoEnVivo({ tipo: 'ITEM_OK', codigo: item.codigo, serial: serialDisparado, estado: item.estado, observacion: item.observacion, foto1: item.foto1 || '', foto2: item.foto2 || '' });
+  enviarDisparoEnVivo({ tipo: 'ITEM_OK', codigo: item.codigo, descripcion: item.descripcion, serial: serialDisparado, modo: modoIngreso, estado: item.estado, observacion: item.observacion, foto1: item.foto1 || '', foto2: item.foto2 || '' });
 }
 
 function marcarItemComoBaja(codigo, serialSeleccionado = '', obsMotivo = '') {
@@ -730,7 +827,7 @@ function marcarItemComoBaja(codigo, serialSeleccionado = '', obsMotivo = '') {
   }
   const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
   if (txtBusq) buscarProductoPistoleado(txtBusq);
-  enviarDisparoEnVivo({ tipo: 'ITEM_OK', codigo: item.codigo, serial: serNorm, estado: 'Baja', observacion: item.observacion });
+  enviarDisparoEnVivo({ tipo: 'ITEM_OK', codigo: item.codigo, descripcion: item.descripcion, serial: serNorm, estado: 'Baja', observacion: item.observacion });
   enfocarPistola();
 }
 
@@ -759,7 +856,7 @@ function quitarItemDeBaja(codigo, serialOpcional = '') {
 
 function pistolearUnidadDesdeFaltante(codigo, serialPendiente = '') {
   const objetivo = serialPendiente || codigo;
-  if (objetivo) procesarDisparoPistola(objetivo);
+  if (objetivo) procesarDisparoPistola(objetivo, 'MANUAL');
   enfocarPistola();
 }
 
@@ -789,7 +886,7 @@ function deshacerPistoleoCodigo(codigo, serialOpcional = '') {
   actualizarKPIsPistoleo();
   const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
   if (txtBusq) buscarProductoPistoleado(txtBusq);
-  enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, serial: serialQuitado, cantFisica: item.cantFisica });
+  enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, descripcion: item.descripcion, serial: serialQuitado, cantFisica: item.cantFisica });
   enfocarPistola();
 }
 
@@ -809,11 +906,11 @@ function quitarSerialEspecifico(codigoPlu, serialQuitar) {
   actualizarKPIsPistoleo();
   const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
   if (txtBusq) buscarProductoPistoleado(txtBusq);
-  enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, serial: serNorm, cantFisica: item.cantFisica });
+  enviarDisparoEnVivo({ tipo: 'DESHACER_ITEM', codigo: item.codigo, descripcion: item.descripcion, serial: serNorm, cantFisica: item.cantFisica });
 }
 
 // ============================================================================
-// 7. MODAL FLOTANTE DE FOTOS (FOTO 1 / FOTO 2) Y ESTADO FÍSICO 2x2
+// 8. MODAL FLOTANTE DE FOTOS (FOTO 1 / FOTO 2) Y ESTADO FÍSICO 2x2
 // ============================================================================
 function irASlideFotoPistoleo(indice) {
   const esFoto2 = indice === 1;
@@ -927,12 +1024,12 @@ async function capturarFotoPistoleoLocal(numFoto, inputEl) {
       actualizarKPIsPistoleo();
       enviarDisparoEnVivo({ tipo: 'FOTO_ITEM', codigo: itemObjetivo.codigo, foto1: itemObjetivo.foto1 || '', foto2: itemObjetivo.foto2 || '' });
       if (msgEl) msgEl.innerText = `✅ Foto ${numFoto} guardada en Drive.`;
-    } else if (msgEl) msgEl.innerText = `⚠️ Foto ${numFoto} guardada localmente.`;
-  } catch (e) { if (msgEl) msgEl.innerText = `⚠️ Sin red: Foto ${numFoto} guardada localmente.`; }
+    } else if (msgEl) msgEl.innerText = `⚠️ Foto ${numFoto} guardada en IndexedDB del equipo.`;
+  } catch (e) { if (msgEl) msgEl.innerText = `⚠️ Sin red: Foto ${numFoto} blindada en el equipo.`; }
 }
 
 // ============================================================================
-// 8. ACTUALIZACIÓN DE 4 KPIs, BARRA DE PROGRESO, BUSCADOR Y SUBLISTAS
+// 9. ACTUALIZACIÓN DE 4 KPIs, BARRA DE PROGRESO, BUSCADOR Y SUBLISTAS
 // ============================================================================
 function actualizarKPIsPistoleo() {
   if (!sesionPistoleo) return;
@@ -1166,7 +1263,7 @@ function mostrarSublistaPistoleo(tipo) {
 }
 
 // ============================================================================
-// 9. SOBRANTES, CRUCES, ESCÁNER QR Y EXPORTACIÓN ACTA CSV / SHEETS / BACKUP
+// 10. SOBRANTES, CRUCES, ESCÁNER QR Y EXPORTACIÓN EXCEL REAL (.XLSX 4 PESTAÑAS)
 // ============================================================================
 function forzarSobranteManual(lectura, codigoRef) {
   if (!sesionPistoleo) return;
@@ -1210,15 +1307,35 @@ function abrirCruceSobrante(idxSob) {
     </div>`;
 }
 
-function ejecutarCruceInventario(idxSob, codigoFaltante) {
+async function ejecutarCruceInventario(idxSob, codigoFaltante) {
   const sob = sesionPistoleo?.sobrantes[idxSob], itemFalt = sesionPistoleo?.items.find(x => x.codigo === codigoFaltante);
   if (!sob || !itemFalt || itemFalt.cantFisica >= itemFalt.cantTeorica) return;
   itemFalt.cantFisica += 1;
   itemFalt.observacion = `${itemFalt.observacion || ''} | Cruce vs sobrante ${sob.codigo}`.trim();
+  const cruceObj = {
+    pluFaltante: itemFalt.codigo,
+    descFaltante: itemFalt.descripcion,
+    pluSobrante: sob.codigo,
+    descSobrante: sob.descripcion,
+    cantidad: 1,
+    motivo: 'Cruce físico en punto de venta',
+    diferencialCosto: Number(sob.costoUnit || 0) - Number(itemFalt.costoUnit || 0)
+  };
+  sesionPistoleo.cruces = sesionPistoleo.cruces || [];
+  sesionPistoleo.cruces.push(cruceObj);
+
   if (sob.sobrante > 1) { sob.sobrante -= 1; sob.valorSobrante = sob.sobrante * sob.costoUnit; }
   else sesionPistoleo.sobrantes.splice(idxSob, 1);
-  guardarSesionPistoleoLocal(); actualizarKPIsPistoleo(); mostrarSublistaPistoleo('SOBRANTES');
-  enviarDisparoEnVivo({ tipo: 'CRUCE', idxSob, codigoFaltante }); enfocarPistola();
+
+  guardarSesionPistoleoLocal();
+  actualizarKPIsPistoleo();
+  mostrarSublistaPistoleo('SOBRANTES');
+  if (window.HTC?.Storage) {
+    const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
+    HTC.Storage.guardarCruces(sesionPistoleo.sucursal, perfil?.nombre || obtenerAuditorActivoPistoleo(), [cruceObj]);
+  }
+  enviarDisparoEnVivo({ tipo: 'CRUCE', idxSob, codigoFaltante, cruceInfo: cruceObj });
+  enfocarPistola();
 }
 
 function toggleEscanerCamara() {
@@ -1226,7 +1343,7 @@ function toggleEscanerCamara() {
   if (!box.classList.contains('d-none')) { detenerEscanerCamara(); return; }
   box.classList.remove('d-none');
   html5QrScanner = new Html5Qrcode('readerQR');
-  html5QrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 250, height: 140 } }, (txt) => { procesarDisparoPistola(txt); detenerEscanerCamara(); }, () => {})
+  html5QrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 250, height: 140 } }, (txt) => { procesarDisparoPistola(txt, 'PISTOLA'); detenerEscanerCamara(); }, () => {})
     .catch(() => { alert('No se pudo acceder a la cámara.'); box.classList.add('d-none'); });
 }
 
@@ -1239,7 +1356,7 @@ function dividirLotesComitePorSerialBaja(it) {
   const serEsc = it.serialesEscaneados?.length ? it.serialesEscaneados : it.serialesTeoricos;
   const bajaSet = new Set((it.serialesBaja || []).map(normalizarClavePistoleo));
   const suc = normSuc(sesionPistoleo.sucursal);
-  const base = { sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', familia: it.familia || '', categoria: it.categoria || '', codigo: it.codigo, descripcion: it.descripcion, dias: it.dias, costoUnit: it.costoUnit };
+  const base = { sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', familia: it.familia || '', categoria: it.categoria || '', codigo: it.codigo, descripcion: it.descripcion, dias: it.dias, costoUnit: it.costoUnit, precioVenta: Number(it.precioVenta || 0) };
 
   if (bajaSet.size && serEsc.length) {
     const enBaja = serEsc.filter(s => bajaSet.has(normalizarClavePistoleo(s)));
@@ -1252,33 +1369,145 @@ function dividirLotesComitePorSerialBaja(it) {
   return [{ ...base, cantidad: it.cantFisica, seriales: serEsc.join(', '), costoTotal: it.costoUnit * it.cantFisica, estado: it.estado || 'Bueno / funcional', observacion: it.observacion || 'Caja deteriorada y con polvo.', foto1: it.foto1 !== 'OK' ? it.foto1 : '', foto2: it.foto2 !== 'OK' ? it.foto2 : '' }];
 }
 
-function exportarActaPistoleoCSV() {
-  if (!sesionPistoleo) return;
-  const suc = normSuc(sesionPistoleo.sucursal);
-  let csv = 'Tipo;Sucursal;Razon_Social;Familia;Categoria;Codigo;Descripcion;Seriales;Teorico;Fisico;Diferencia;Costo_Unit;Valor_Total;Estado_Toma;Observacion\n';
+function exportarActaPistoleoExcelXLSX() {
+  if (!sesionPistoleo) return alert('No hay una auditoría activa para exportar.');
+  if (typeof XLSX === 'undefined') return alert('Librería XLSX no disponible.');
 
-  sesionPistoleo.items.filter(cumpleFiltroModoPistoleo).forEach(it => {
-    const diff = it.cantTeorica - it.cantFisica;
-    if (diff > 0) {
-      const ser = it.serialesTeoricos.filter(s => !it.serialesEscaneados.includes(s)).join(', ');
-      csv += `"FALTANTE COBRO";"${suc}";"${sesionPistoleo.razonSocial || ''}";"${it.familia || ''}";"${it.categoria || ''}";"${it.codigo}";"${it.descripcion}";"${ser}";${it.cantTeorica};${it.cantFisica};${diff};${it.costoUnit};${calcularCostoFaltanteItem(it)};"No encontrado";"Faltante en auditoria fisica"\n`;
+  const suc = normSuc(sesionPistoleo.sucursal);
+  const fecha = new Date().toISOString().slice(0, 10);
+  const itemsActivos = sesionPistoleo.items.filter(cumpleFiltroModoPistoleo);
+
+  let totTeo = 0, totFis = 0, costoReal = 0, costoFalt = 0, ventaFalt = 0, costoBajas = 0, ventaBajas = 0;
+
+  const hojaInventarioReal = itemsActivos.map(it => {
+    const teo = Number(it.cantTeorica || 0);
+    const fis = Number(it.cantFisica || 0);
+    const diff = fis - teo;
+    const costoU = Number(it.costoUnit || 0);
+    const ventaU = Number(it.precioVenta || 0);
+    const aud1 = Number(it.fisicoPorAuditor?.['AUDITOR 1'] || 0);
+    const aud2 = Number(it.fisicoPorAuditor?.['AUDITOR 2'] || 0);
+
+    totTeo += teo;
+    totFis += fis;
+    costoReal += fis * costoU;
+    if (diff < 0) {
+      costoFalt += Math.abs(diff) * costoU;
+      ventaFalt += Math.abs(diff) * ventaU;
     }
-    if (it.cantFisica > 0 && (it.dias >= MIN_DIAS_COMITE || calcularUnidadesBajaItem(it) > 0)) {
-      dividirLotesComitePorSerialBaja(it).forEach(l => {
-        const tipoFila = String(l.estado).toUpperCase() === 'BAJA' ? 'BAJA' : `OBSOLESCENCIA >=${MIN_DIAS_COMITE}D`;
-        csv += `"${tipoFila}";"${l.sucursal}";"${l.razonSocial}";"${l.familia}";"${l.categoria}";"${l.codigo}";"${l.descripcion}";"${l.seriales}";${it.cantTeorica};${l.cantidad};0;${l.costoUnit};${l.costoTotal};"${l.estado}";"${l.observacion}"\n`;
+
+    return {
+      PLU: it.codigo,
+      Descripcion: it.descripcion,
+      Familia: it.familia || '',
+      Categoria: it.categoria || '',
+      Teorico_LIKE: teo,
+      Auditor_1_Johan: aud1,
+      Auditor_2_Oscar: aud2,
+      Total_Fisico: fis,
+      Diferencia: diff,
+      Dias_Inv: Number(it.dias || 0),
+      Costo_Unit: costoU,
+      Costo_Total_Real: fis * costoU,
+      Precio_Venta_Unit: ventaU,
+      Precio_Venta_Total_Real: fis * ventaU,
+      Estado: it.estado || 'Bueno / funcional',
+      Observacion: it.observacion || ''
+    };
+  });
+
+  const hojaDiferencias = [];
+  itemsActivos.forEach(it => {
+    const diff = Number(it.cantTeorica || 0) - Number(it.cantFisica || 0);
+    if (diff > 0) {
+      const serPend = (it.serialesTeoricos || []).filter(s => !(it.serialesEscaneados || []).includes(s)).join(', ');
+      const costoU = Number(it.costoUnit || 0);
+      const ventaU = Number(it.precioVenta || 0);
+      hojaDiferencias.push({
+        Tipo: 'FALTANTE COBRO',
+        PLU: it.codigo,
+        Descripcion: it.descripcion,
+        Seriales_Pendientes: serPend,
+        Teorico_LIKE: it.cantTeorica,
+        Total_Fisico: it.cantFisica,
+        Diferencia: -diff,
+        Costo_Unit: costoU,
+        Costo_Total: calcularCostoFaltanteItem(it),
+        Precio_Venta_Unit: ventaU,
+        Precio_Venta_Total: diff * ventaU
       });
     }
   });
-
-  sesionPistoleo.sobrantes.forEach(s => {
-    csv += `"SOBRANTE";"${suc}";"${sesionPistoleo.razonSocial || ''}";"";"";"${s.codigo}";"${s.descripcion}";"${s.serial}";0;${s.sobrante};${s.sobrante};${s.costoUnit};${s.valorSobrante};"Sobrante";"Sobrante en tienda"\n`;
+  (sesionPistoleo.sobrantes || []).forEach(s => {
+    hojaDiferencias.push({
+      Tipo: 'SOBRANTE TIENDA',
+      PLU: s.codigo,
+      Descripcion: s.descripcion,
+      Seriales_Pendientes: s.serial || '',
+      Teorico_LIKE: 0,
+      Total_Fisico: s.sobrante,
+      Diferencia: s.sobrante,
+      Costo_Unit: Number(s.costoUnit || 0),
+      Costo_Total: Number(s.valorSobrante || 0),
+      Precio_Venta_Unit: 0,
+      Precio_Venta_Total: 0
+    });
   });
 
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' }));
-  a.download = `Acta_Auditoria_${suc.replace(/\s+/g, '_')}.csv`;
-  a.click();
+  const hojaBajasNovedades = [];
+  itemsActivos
+    .filter(it => it.cantFisica > 0 && (it.dias >= MIN_DIAS_COMITE || calcularUnidadesBajaItem(it) > 0))
+    .forEach(it => {
+      dividirLotesComitePorSerialBaja(it).forEach(l => {
+        const ventaU = Number(l.precioVenta || it.precioVenta || 0);
+        const ventaTot = Number(l.cantidad || 0) * ventaU;
+        if (String(l.estado).toUpperCase() === 'BAJA') {
+          costoBajas += Number(l.costoTotal || 0);
+          ventaBajas += ventaTot;
+        }
+        hojaBajasNovedades.push({
+          Tipo_Novedad: String(l.estado).toUpperCase() === 'BAJA' ? 'BAJA FISICA' : `OBSOLESCENCIA >=${MIN_DIAS_COMITE}D`,
+          PLU: l.codigo,
+          Descripcion: l.descripcion,
+          Cantidad: l.cantidad,
+          Seriales: l.seriales,
+          Dias_Inv: l.dias,
+          Costo_Unit: l.costoUnit,
+          Costo_Total: l.costoTotal,
+          Precio_Venta_Unit: ventaU,
+          Precio_Venta_Total: ventaTot,
+          Estado: l.estado,
+          Observacion: l.observacion,
+          Foto_1: l.foto1 ? 'SI' : 'NO',
+          Foto_2: l.foto2 ? 'SI' : 'NO'
+        });
+      });
+    });
+
+  const hojaResumen = [
+    { Indicador: 'Sucursal Auditada', Valor: suc },
+    { Indicador: 'Razón Social', Valor: sesionPistoleo.razonSocial || 'HTC' },
+    { Indicador: 'Fecha de Cierre', Valor: fecha },
+    { Indicador: 'Unidades Teóricas (LIKE)', Valor: totTeo },
+    { Indicador: 'Unidades Físicas Contadas', Valor: totFis },
+    { Indicador: 'Cruces Realizados en Tienda', Valor: (sesionPistoleo.cruces || []).length },
+    { Indicador: 'Costo Total Inventario Real', Valor: costoReal },
+    { Indicador: 'Costo Total Faltantes', Valor: costoFalt },
+    { Indicador: 'Precio Venta Total Faltantes', Valor: ventaFalt },
+    { Indicador: 'Costo Total Bajas', Valor: costoBajas },
+    { Indicador: 'Precio Venta Total Bajas', Valor: ventaBajas }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaResumen), '1_Resumen_Ejecutivo');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaInventarioReal), '2_Inventario_Real');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaDiferencias), '3_Faltantes_Sobrantes');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaBajasNovedades), '4_Bajas_y_Novedades');
+  if (sesionPistoleo.cruces?.length) {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sesionPistoleo.cruces), '5_Detalle_Cruces');
+  }
+
+  XLSX.writeFile(wb, `Acta_Cierre_${suc.replace(/\s+/g, '_')}_${fecha}.xlsx`);
 }
 
 async function cerrarYEnviarAuditoriaTienda() {
@@ -1306,50 +1535,8 @@ async function cerrarYEnviarAuditoriaTienda() {
   finally { btn.disabled = false; }
 }
 
-const contarUnidadesFisicas = (sesion) => (sesion?.items || []).reduce((acc, it) => acc + Number(it.cantFisica || 0), 0);
-
-function guardarAutoBackupSeguro() {
-  if (!sesionPistoleo) return;
-  const suc = normSuc(sesionPistoleo.sucursal);
-  if (!suc) return;
-  const totalFis = contarUnidadesFisicas(sesionPistoleo), totalSob = (sesionPistoleo.sobrantes || []).length;
-  if (totalFis === 0 && totalSob === 0) return;
-  localStorage.setItem(`htc_autobackup_${suc.replace(/\s+/g, '_')}`, JSON.stringify({ fechaBackup: new Date().toISOString(), sucursal: suc, totalFisico: totalFis, totalSobrantes: totalSob, sesion: sesionPistoleo }));
-}
-
-function descargarBackupJSON() {
-  if (!sesionPistoleo) return alert('No hay una sesión activa para respaldar.');
-  const suc = normSuc(sesionPistoleo.sucursal) || 'TIENDA', fecha = new Date().toISOString().slice(0, 10), totalFis = contarUnidadesFisicas(sesionPistoleo);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'HTC-Auditoria', version: 1, fechaBackup: new Date().toISOString(), sucursal: suc, totalFisico: totalFis, sesion: sesionPistoleo }, null, 2)], { type: 'application/json;charset=utf-8;' }));
-  a.download = `Backup_${suc.replace(/\s+/g, '_')}_${totalFis}und_${fecha}.json`;
-  a.click();
-}
-
-function restaurarBackupJSON() {
-  const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = '.json,application/json';
-  inp.onchange = async () => {
-    const file = inp.files?.[0];
-    if (!file) return;
-    try {
-      const data = JSON.parse(await file.text());
-      const sesionRec = data.sesion || data;
-      if (!sesionRec || !Array.isArray(sesionRec.items)) return alert('El archivo no es un backup válido.');
-      const sucBackup = normSuc(sesionRec.sucursal), und = contarUnidadesFisicas(sesionRec);
-      if (!confirm(`¿Restaurar backup de ${sucBackup} con ${und} unidades?`)) return;
-      sesionPistoleo = sesionRec;
-      guardarSesionPistoleoLocal(); restaurarUIPistoleo();
-      if (typeof poblarSucursales === 'function') poblarSucursales();
-      await fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'iniciar_sesion_vivo', sesion: sesionPistoleo }) });
-      alert(`✅ Backup restaurado: ${und} unidades en ${sucBackup}.`);
-    } catch (err) { alert('Error al leer el backup: ' + err.message); }
-  };
-  inp.click();
-}
-
 // ============================================================================
-// 10. CÁMARA WEB / USB / CELULAR EN VIVO PARA FOTOS DE PRODUCTO
+// 11. CÁMARA WEB / USB / CELULAR EN VIVO PARA FOTOS DE PRODUCTO
 // ============================================================================
 var streamCamaraWeb = window.streamCamaraWeb || null;
 var numFotoCamaraWeb = window.numFotoCamaraWeb || 1;
@@ -1437,5 +1624,5 @@ function capturarFrameCamaraWeb() {
         if (msgEl) msgEl.innerText = `✅ Foto ${numFoto} guardada en Drive.`;
       }
     })
-    .catch(() => { if (msgEl) msgEl.innerText = `⚠️ Foto ${numFoto} guardada localmente.`; });
+    .catch(() => { if (msgEl) msgEl.innerText = `⚠️ Foto ${numFoto} blindada en el equipo.`; });
 }
