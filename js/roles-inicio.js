@@ -24,7 +24,7 @@ HTC.Auth = (() => {
   let sesionUsuario = null;
 
   function seleccionarAuditorBase(carril, nombre) {
-    if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario().role!==carril)return;
+    if(!HTC.GoogleAuth.canUse(carril))return;
     auditorPreseleccionado = { carril, nombre };
 
     const btnJohan = document.getElementById('btnSelAuditorJohan');
@@ -79,12 +79,16 @@ HTC.Auth = (() => {
   }
 
   async function iniciarPerfil(tipo, carril, nombreVisible, tiendaRegionalAsignada = '') {
-    if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario().role!==carril)return alert('Perfil no autorizado');
+    if(!HTC.GoogleAuth.canUse(carril))return alert('Perfil no autorizado');
+    if(sesionUsuario && sesionUsuario.carril!==carril)return alert('Cierra la sesión antes de cambiar de carril.');
+    if(carril==='AUDITOR_2' && HTC.GoogleAuth.usuario()?.admin && !sesionUsuario){
+      try{if((await HTC.Storage.pendientes()).length && !await HTC.Storage.procesarCola())return alert('Sincroniza primero los pendientes del carril 1.');}catch(e){return alert('No se pudo comprobar la cola local.');}
+    }
     if(carril.startsWith('AUDITOR_')?!['AUDITOR_BOGOTA','REGIONAL'].includes(tipo):tipo!=='COMITE')return alert('Módulo no autorizado');
     sesionUsuario = {
       tipo, // 'AUDITOR_BOGOTA' | 'REGIONAL' | 'COMITE'
       carril, // 'AUDITOR_1' | 'AUDITOR_2' | nombre miembro comité
-      nombre: nombreVisible,
+      nombre: HTC.GoogleAuth.usuario()?.admin && carril==='AUDITOR_2' ? 'Johan · Apoyo carril 2' : nombreVisible,
       ambiente: tipo === 'REGIONAL' ? 'REGIONAL' : (tipo === 'AUDITOR_BOGOTA' ? 'BOGOTA' : 'COMITE'),
       tiendaRegional: tiendaRegionalAsignada,
       ingresoEn: new Date().toISOString()
@@ -184,12 +188,13 @@ HTC.Auth = (() => {
     if (!sesionUsuario) {
       const aud = String(sesion.auditor || '').replace(/_/g,' ').toUpperCase();
       if (!['AUDITOR 1','AUDITOR 2'].includes(aud)) return alert('Selecciona tu perfil antes de recuperar.');
+      if (!HTC.GoogleAuth.canUse(aud.replace(' ','_'))) return alert('Respaldo de otro carril');
       if (!confirm('Recuperar como '+aud+'?')) return;
       await iniciarPerfil('AUDITOR_BOGOTA', aud.replace(' ','_'), aud==='AUDITOR 1'?'JOHAN':'OSCAR');
     }
-    if (HTC.Auth.getUsuarioActual()?.carril !== HTC.GoogleAuth.usuario()?.role) return;
+    if (!HTC.GoogleAuth.canUse(HTC.Auth.getUsuarioActual()?.carril)) return;
     if (sesion && typeof sesionPistoleo !== 'undefined') {
-      window.sesionPistoleo = sesion;
+      sesionPistoleo = sesion;
       if (typeof restaurarUIPistoleo === 'function') restaurarUIPistoleo();
     }
   }

@@ -205,7 +205,7 @@ function restaurarAuditorActivoUI() {
   poblarTodasLasTiendasPistoleo();
   const aud = obtenerAuditorActivoPistoleo();
   const selAud = document.getElementById('selAuditorMitad');
-  if (selAud && aud && [...selAud.options].some(o => o.value === aud)) selAud.value = aud;
+  if (selAud && aud && [...selAud.options].some(o => o.value === aud)) {selAud.value = aud;selAud.disabled=true;}
   const rs = sesionPistoleo?.razonSocial || HTC.Local.getItem('htc_razon_social_activa') || '';
   const selRs = document.getElementById('selRazonSocialPistoleo');
   if (selRs && rs && [...selRs.options].some(o => o.value === rs)) selRs.value = rs;

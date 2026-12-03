@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92auth1';
+const APP_VER = '92auth2';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
@@ -134,7 +134,7 @@ window.onload = () => {
 };
 
 async function identificarUsuario(rol) {
-  if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario().role!==rol) throw Error("Perfil no autorizado");
+  if(!HTC.GoogleAuth.canUse(rol)) throw Error("Perfil no autorizado");
   usuarioActivo = rol;
   HTC.Local.setItem('htc_usuario', rol);
   await mostrarAppPrincipal();
@@ -142,7 +142,7 @@ async function identificarUsuario(rol) {
 }
 
 async function mostrarAppPrincipal() {
-  if(!HTC.GoogleAuth.approved()||HTC.Auth.getUsuarioActual()?.carril!==HTC.GoogleAuth.usuario().role) return;
+  if(!HTC.GoogleAuth.canUse(HTC.Auth.getUsuarioActual()?.carril)) return;
   document.getElementById('pantallaIdentificacion').classList.add('d-none');
   document.getElementById('appPrincipal').classList.remove('d-none');
 

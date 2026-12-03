@@ -1,3 +1,2 @@
-# Leer primero
-
-Esta es una prueba AUTH aislada. Sigue exclusivamente [LEEME_AUTH_PRUEBAS.md](LEEME_AUTH_PRUEBAS.md). No instales este paquete en producción.
+# HTE AuditPro AUTH2
+Leer LEEME_AUTH2.md y las limitaciones de LEEME_AUTH_PRUEBAS.md. Solo datos ficticios.

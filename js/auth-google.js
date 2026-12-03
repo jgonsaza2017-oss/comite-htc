@@ -6,16 +6,22 @@ HTC.GoogleAuth=(()=>{
   const el=id=>document.getElementById(id);
   const status=t=>{if(el('estadoGoogleAuth'))el('estadoGoogleAuth').textContent=t;};
   const approved=()=>!!(user?.status==='APROBADO'&&['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(user.role));
+  function canUse(role){return approved()&&(user.role===role||(user.admin===true&&['AUDITOR_1','AUDITOR_2','SUPER_ADMIN'].includes(role)));}
   function mostrar(){
     el('accordionAccesoPrincipal')?.classList.toggle('d-none',!approved());
     el('accordionAccesoPrincipal')?.classList.toggle('d-flex',approved());
     el('btnSalirGoogleAuth')?.classList.toggle('d-none',!user);
     el('alertaRecuperacionLocal')?.classList.toggle('d-none',!approved());
     if(!approved())return;
-    const aud=user.role.startsWith('AUDITOR_');
+    const aud=user.role.startsWith('AUDITOR_'), admin=user.admin===true;
     const sections=el('accordionAccesoPrincipal')?.querySelectorAll(':scope > .accordion-item');
-    if(sections?.length===2){sections[0].classList.toggle('d-none',!aud);sections[1].classList.toggle('d-none',aud);}
-    for(const btn of document.querySelectorAll('#accordionAccesoPrincipal button[onclick*="seleccionarAuditorBase"],#accordionAccesoPrincipal button[onclick*="iniciarPerfil"]'))btn.classList.toggle('d-none',!btn.getAttribute('onclick').includes("'"+user.role+"'"));
+    if(sections?.length===2){sections[0].classList.toggle('d-none',!aud);sections[1].classList.toggle('d-none',aud&&!admin);}
+    for(const btn of document.querySelectorAll('#accordionAccesoPrincipal button[onclick*="seleccionarAuditorBase"],#accordionAccesoPrincipal button[onclick*="iniciarPerfil"]')){
+      const role=btn.getAttribute('onclick').match(/'(AUDITOR_[12]|ANDRES|ORLANDO|OSMEL|ANGELICA|SUPER_ADMIN)'/)?.[1];
+      const allowed=canUse(role);btn.classList.toggle('d-none',!allowed);btn.disabled=!allowed;
+      if(btn.parentElement.classList.contains('col-6'))btn.parentElement.classList.toggle('d-none',!allowed);
+    }
+
   }
   async function request(body){
     if(!token)throw Error('Inicia sesión con Google');
@@ -32,7 +38,7 @@ HTC.GoogleAuth=(()=>{
       const data=await (await request({accion:'auth_info'})).json();
       if(!data.ok||!data.user)throw Error(data.error||'Sin confirmación');
       user=data.user;
-      status(user.email+' · '+(approved()?user.role:'Solicitud pendiente: informa al administrador.'));
+      status(user.email+' · '+(approved()?(user.admin?'AUDITOR_1 · Superadministrador':user.role):'Solicitud pendiente: informa al administrador.'));
       mostrar();
       if(approved()){
         if(typeof cargarDatos==='function')await cargarDatos();
@@ -46,12 +52,12 @@ HTC.GoogleAuth=(()=>{
     google.accounts.id.initialize({client_id:CLIENT_ID,callback:recibirCredencial,auto_select:false,ux_mode:'popup'});
     google.accounts.id.renderButton(el('googleLoginButton'),{theme:'outline',size:'large',text:'continue_with',locale:'es'});
   }
-  function cerrarSesion(){token=null;user=null;window.google?.accounts?.id?.disableAutoSelect();location.reload();}
-  return {inicializar,request,approved,usuario:()=>user?{...user}:null,cerrarSesion};
+  async function cerrarSesion(){if(approved()&&window.HTC?.Storage){try{if((await HTC.Storage.pendientes()).length&&!confirm('Hay envíos pendientes en este dispositivo. Se conservarán localmente. ¿Salir?'))return;}catch(e){if(!confirm('No se pudo verificar el respaldo local. ¿Salir?'))return;}}token=null;user=null;window.google?.accounts?.id?.disableAutoSelect();location.reload();}
+  return {inicializar,request,approved,canUse,usuario:()=>user?{...user}:null,cerrarSesion};
 })();
 // Separar preferencias y borradores de cada cuenta, sin borrar ni migrar V91/V92 previas.
 HTC.Local={
-  key(k){const u=HTC.GoogleAuth.usuario();return u&&HTC.GoogleAuth.approved()?'hte_auth92_'+u.sub+'_'+k:null;},
+  key(k){const u=HTC.GoogleAuth.usuario();return u&&HTC.GoogleAuth.approved()?'hte_auth92_'+u.sub+(u.admin&&HTC.Auth?.getUsuarioActual()?.carril==='AUDITOR_2'?'_apoyo2':'')+'_'+k:null;},
   getItem(k){const key=this.key(k);return key?localStorage.getItem(key):null;},
   setItem(k,v){const key=this.key(k);if(key)localStorage.setItem(key,v);},
   removeItem(k){const key=this.key(k);if(key)localStorage.removeItem(key);}

@@ -1,13 +1,15 @@
 /* V92: durable local snapshots and ordered outbox. No data is removed on failure. */
 window.HTC = window.HTC || {};
 HTC.Storage = (() => {
-  let dbPromise, running, lastError = '', lastAck = '', writes = 0;
+  let dbPromise, dbName, running, lastError = '', lastAck = '', writes = 0;
   const norm = x => String(x || '').trim().toUpperCase();
   const id = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
   function db() {
     if(!HTC.GoogleAuth?.approved())return Promise.reject(Error("Sin sesión autorizada"));
+    const name='HTE_AuditPro_AUTH92_'+HTC.GoogleAuth.usuario().sub+(HTC.GoogleAuth.usuario().admin&&HTC.Auth?.getUsuarioActual()?.carril==='AUDITOR_2'?'_apoyo2':'');
+    if(dbName!==name){dbPromise=null;dbName=name;}
     if (!dbPromise) dbPromise = new Promise((resolve,reject) => {
-      const r = indexedDB.open('HTE_AuditPro_AUTH92_'+HTC.GoogleAuth.usuario().sub,1);
+      const r = indexedDB.open(name,1);
       r.onupgradeneeded = () => { r.result.createObjectStore('sessions',{keyPath:'sucursal'}); r.result.createObjectStore('outbox',{keyPath:'seq',autoIncrement:true}); };
       r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error); r.onblocked=()=>reject(Error('IndexedDB bloqueada'));
     }).catch(e=>{ dbPromise=null; throw e; });

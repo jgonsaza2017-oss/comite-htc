@@ -250,19 +250,19 @@ function renderFichaComite() {
 
       <div class="row g-2">
         <div class="col-6 col-md-4">
-          <button type="button" class="btn-decision btn-desc w-100" onclick="emitirVotoComite('Descuento')">💸 Descuento</button>
+          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-desc w-100" onclick="emitirVotoComite('Descuento')">💸 Descuento</button>
         </div>
         <div class="col-6 col-md-4">
-          <button type="button" class="btn-decision btn-obs w-100" onclick="emitirVotoComite('Obsequio / Merch')">🎁 Obsequio</button>
+          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-obs w-100" onclick="emitirVotoComite('Obsequio / Merch')">🎁 Obsequio</button>
         </div>
         <div class="col-6 col-md-4">
-          <button type="button" class="btn-decision btn-tras w-100" onclick="emitirVotoComite('Traslado')">🚚 Traslado</button>
+          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-tras w-100" onclick="emitirVotoComite('Traslado')">🚚 Traslado</button>
         </div>
         <div class="col-6 col-md-6">
-          <button type="button" class="btn-decision btn-reem w-100" onclick="emitirVotoComite('Reempaque')">📦 Reempaque</button>
+          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-reem w-100" onclick="emitirVotoComite('Reempaque')">📦 Reempaque</button>
         </div>
         <div class="col-12 col-md-6">
-          <button type="button" class="btn-decision btn-baja w-100" onclick="emitirVotoComite('Baja')">🗑️ Dar de Baja</button>
+          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-baja w-100" onclick="emitirVotoComite('Baja')">🗑️ Dar de Baja</button>
         </div>
       </div>
     </div>

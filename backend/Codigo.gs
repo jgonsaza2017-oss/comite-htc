@@ -38,20 +38,23 @@ function hteUser_(ss,identity,create) {
     return user;
   }finally{lock.releaseLock();}
 }
+function accionCarrilAuth_(d){return String(d.sesion?.auditor || d.registro?.carril || d.auditor || '').toUpperCase().replace(/_/g,' ').replace(/^JOHAN$/,'AUDITOR 1').replace(/^OSCAR$/,'AUDITOR 2');}
 function hteAuthorized_(ss,u,d) {
   if(!u || u.status!=='APROBADO' || !HTE_ROLES.includes(u.role))throw Error('Acceso pendiente o denegado');
   const aud=u.role.startsWith('AUDITOR_');
-  const carril=u.role.replace('_',' ');
+  const admin=u.role==='AUDITOR_1' && u.email===HTE_ADMIN_EMAIL;
+  const rawLane=accionCarrilAuth_(d);
+  const carril=admin && ['AUDITOR 1','AUDITOR 2'].includes(rawLane) ? rawLane : u.role.replace('_',' ');
   const sede=(s)=>{if(!HTE_BOG.includes(String(s||'').trim().toUpperCase()))throw Error('Sede no autorizada');};
   const accion=d.accion;
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja'].includes(d.decision))throw Error('Voto no autorizado');return;}
   if(!aud)throw Error('Acción no autorizada');
   if(accion==='iniciar_sesion_vivo'){sede(d.sesion?.sucursal);if(String(d.sesion?.auditor).replace('_',' ')!==carril)throw Error('Carril no autorizado');return;}
-  if(accion==='registrar_bitacora_pistoleo'){sede(d.registro?.sucursal);if(String(d.registro?.carril).replace('_',' ')!==carril)throw Error('Carril no autorizado');d.registro.auditor=u.role==='AUDITOR_1'?'JOHAN':'OSCAR';return;}
+  if(accion==='registrar_bitacora_pistoleo'){sede(d.registro?.sucursal);if(String(d.registro?.carril).replace('_',' ')!==carril)throw Error('Carril no autorizado');d.registro.auditor=admin?'JOHAN (ADMIN)':u.role==='AUDITOR_1'?'JOHAN':'OSCAR';return;}
   if(['sync_disparo_vivo','guardar_auditoria_pistoleo','guardar_cruces_tienda'].includes(accion)){
     sede(d.sucursal);
-    if(accion==='guardar_cruces_tienda'){const expected=u.role==='AUDITOR_1'?'JOHAN':'OSCAR';if(![expected,carril].includes(String(d.auditor||'').toUpperCase().replace('_',' ')))throw Error('Auditor no autorizado');d.auditor=expected;}
+    if(accion==='guardar_cruces_tienda'){const expected=carril==='AUDITOR 1'?'JOHAN':'OSCAR';if(![expected,carril].includes(String(d.auditor||'').toUpperCase().replace('_',' ')))throw Error('Auditor no autorizado');d.auditor=expected;}
     else if(String(d.auditor||'').replace('_',' ')!==carril)throw Error('Carril no autorizado');
     // Impedir que un cierre de prueba escriba fotografías en Drive o falle después de escribir faltantes.
     if(accion==='guardar_auditoria_pistoleo' && (d.lotesComite||[]).some(x=>x.foto1||x.foto2))throw Error('Cierre con fotos no habilitado en AUTH de prueba');
@@ -65,9 +68,12 @@ function doPost(e) {
     const d=JSON.parse(e.postData.contents);
     const identity=hteIdentity_(d.idToken);delete d.idToken;
     const u=hteUser_(ss,identity,d.accion==='auth_info');
-    if(d.accion==='auth_info')return responderJSON_({ok:true,version:92,user:u});
+    if(d.accion==='auth_info')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     hteAuthorized_(ss,u,d);
     if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}});
+    if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
+      const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
+    }
     return ejecutarOperacionAuth_({postData:{contents:JSON.stringify(d)}});
   }catch(err){return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
 }
