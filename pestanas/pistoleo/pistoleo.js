@@ -516,12 +516,12 @@ function subirYUnirMitadLike() {
       seleccionarTiendaEnDropdown(sucursalFinal);
       if (rsDetectada) HTC.Local.setItem('htc_razon_social_activa', rsDetectada);
 
-      let sesionNueva = { sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
+      let sesionNueva = { minDias:120, sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
       const baseImportada = JSON.parse(JSON.stringify(sesionNueva));
       const sesionPrevia = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
         ? sesionPistoleo
         : (window.HTC?.Storage ? await HTC.Storage.recuperarSesion(sucursalFinal) : null);
-      if (sesionPrevia && normSuc(sesionPrevia.sucursal) === sucursalFinal) sesionNueva = consolidarSesionesInventarioTotal(sesionPrevia, sesionNueva);
+      if (sesionPrevia && normSuc(sesionPrevia.sucursal) === sucursalFinal) {sesionNueva.minDias=sesionPrevia.minDias||120;sesionNueva = consolidarSesionesInventarioTotal(sesionPrevia, sesionNueva);}
 
       sesionPistoleo = sesionNueva;
       guardarSesionPistoleoLocal();
@@ -579,8 +579,10 @@ function fusionarProgresoEnVivo(remoto) {
   if (!sesionPistoleo || !remoto || normSuc(remoto.sucursal) !== normSuc(sesionPistoleo.sucursal)) return;
   const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado]), sobrantes: s.sobrantes, cruces: s.cruces });
   const antes = firma(sesionPistoleo);
+  const diasAntes=MIN_DIAS_COMITE;
   sesionPistoleo = consolidarSesionesInventarioTotal(sesionPistoleo, remoto);
-  if (antes !== firma(sesionPistoleo)) {
+  aplicarCriterioSesion92_(remoto.minDias);
+  if (antes !== firma(sesionPistoleo)||diasAntes!==MIN_DIAS_COMITE) {
     guardarSesionPistoleoLocal();
     actualizarKPIsPistoleo();
     const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
@@ -622,9 +624,15 @@ function alternarModoSoloObsolescencia() {
   enfocarPistola();
 }
 
+function aplicarCriterioSesion92_(v){
+  const dias=Number.isInteger(v)&&v>=1&&v<=36500?v:120;
+  if(sesionPistoleo)sesionPistoleo.minDias=dias;
+  MIN_DIAS_COMITE=dias;
+  aplicarEtiquetasMinDiasPistoleo();
+}
 function aplicarEtiquetasMinDiasPistoleo() {
   const inp = document.getElementById('inputMinDiasComite');
-  if (inp) inp.value = MIN_DIAS_COMITE;
+  if (inp) {inp.value = MIN_DIAS_COMITE;inp.disabled=!HTC.GoogleAuth?.usuario()?.admin;}
   actualizarBotonFotosUI();
   actualizarBotonSoloObsUI();
   const badgeAlerta = document.getElementById('badgeAlertaObsDias');
@@ -633,12 +641,19 @@ function aplicarEtiquetasMinDiasPistoleo() {
   if (lblBtnSub) lblBtnSub.innerText = MIN_DIAS_COMITE;
 }
 
-function aprobarMinDiasComite() {
-  MIN_DIAS_COMITE = Math.max(1, parseInt(document.getElementById('inputMinDiasComite')?.value, 10) || 120);
-  HTC.Local.setItem('htc_min_dias_comite', String(MIN_DIAS_COMITE));
-  aplicarEtiquetasMinDiasPistoleo();
-  if (sesionPistoleo) actualizarKPIsPistoleo();
-  cargarDatos();
+async function aprobarMinDiasComite() {
+  const dias=Number(document.getElementById('inputMinDiasComite')?.value);
+  const sede=normSuc(sesionPistoleo?.sucursal);
+  if(!HTC.GoogleAuth?.usuario()?.admin){alert('Solo el superadministrador puede cambiar el criterio.');aplicarEtiquetasMinDiasPistoleo();return;}
+  if(!sede){alert('Primero carga o recupera la auditoría.');aplicarEtiquetasMinDiasPistoleo();return;}
+  if(!Number.isInteger(dias)||dias<1||dias>36500){alert('Introduce un número entero de días entre 1 y 36500.');return;}
+  try {
+    const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'configurar_dias_vivo',sucursal:sede,minDias:dias})})).json();
+    if(!r.ok)throw Error('Cambio no confirmado por el servidor');
+    if(normSuc(sesionPistoleo?.sucursal)!==sede)return;
+    aplicarCriterioSesion92_(r.minDias);guardarSesionPistoleoLocal();actualizarKPIsPistoleo();
+    if(typeof actualizarListaFotos92==='function' && vistaActual==='fotos')actualizarListaFotos92();
+  }catch(e){alert('No se pudo guardar el criterio en la nube. Conserva el criterio anterior y vuelve a intentar.');aplicarEtiquetasMinDiasPistoleo();}
   enfocarPistola();
 }
 
@@ -659,6 +674,7 @@ async function reiniciarSesionPistoleo() {
 
 function restaurarUIPistoleo() {
   if (!sesionPistoleo) return;
+  aplicarCriterioSesion92_(sesionPistoleo.minDias);
   restaurarAuditorActivoUI();
   document.getElementById('zonaTrabajoPistoleo').classList.remove('d-none');
   actualizarBadgesContextoPistoleo();
@@ -1477,6 +1493,7 @@ function exportarActaPistoleoExcelXLSX() {
     { Indicador: 'Sucursal Auditada', Valor: suc },
     { Indicador: 'Razón Social', Valor: sesionPistoleo.razonSocial || 'HTC' },
     { Indicador: 'Fecha de Cierre', Valor: fecha },
+    { Indicador: 'Criterio de antigüedad (días)', Valor: MIN_DIAS_COMITE },
     { Indicador: 'Unidades Teóricas (LIKE)', Valor: totTeo },
     { Indicador: 'Unidades Físicas Contadas', Valor: totFis },
     { Indicador: 'Cruces Realizados en Tienda', Valor: (sesionPistoleo.cruces || []).length },

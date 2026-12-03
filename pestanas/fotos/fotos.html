@@ -1,61 +1,6 @@
 <div class="card p-3 mb-3">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-    <div>
-      <h6 class="fw-bold text-primary mb-0">📸 Evidencia Fotográfica en Tienda</h6>
-      <small class="text-muted" style="font-size: 0.72rem;">Registra o actualiza las 2 fotos de los lotes obsoletos en sede.</small>
-    </div>
-    <button type="button" class="btn btn-outline-primary btn-sm fw-bold rounded-3" onclick="cargarDatos()">🔄 Actualizar lista</button>
-  </div>
-
-  <div class="row g-2 mb-3">
-    <div class="col-12 col-md-5">
-      <select id="selSucursalFotos" class="form-select form-select-sm fw-bold" onchange="renderTablaFotos()">
-        <option value="TODAS">Todas las sedes</option>
-      </select>
-    </div>
-    <div class="col-12 col-md-7">
-      <input type="text" id="txtBuscarFotos" class="form-control form-control-sm" placeholder="Filtrar por código o descripción..." oninput="renderTablaFotos()">
-    </div>
-  </div>
-
-  <div id="panelEditorFotosAuditoria" class="border rounded-4 p-3 bg-light mb-3 d-none">
-    <div class="d-flex justify-content-between align-items-center mb-2">
-      <strong class="small text-dark" id="tituloLoteFotos">Lote seleccionado</strong>
-      <button type="button" class="btn-close btn-sm" onclick="cerrarEditorFotosAuditoria()"></button>
-    </div>
-
-    <div class="row g-2 text-center mb-2">
-      <div class="col-6">
-        <div class="border rounded-3 p-2 bg-white">
-          <span class="badge bg-dark mb-1">1. Foto Producto</span>
-          <img id="audImg1" src="https://via.placeholder.com/250x180?text=Foto+1" class="img-fluid img-preview-aud d-block mx-auto mb-2" onclick="ampliarFoto(this.src)">
-          <label class="btn btn-primary btn-sm w-100 fw-semibold rounded-3 mb-1">
-            Subir / Móvil
-            <input type="file" accept="image/*" capture="environment" hidden onchange="capturarFotoAuditoriaLocal(1, this)">
-          </label>
-          <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-bold rounded-3" onclick="abrirCamaraWeb(1, 'FOTOS')">📷 Cámara USB / PC</button>
-        </div>
-      </div>
-      <div class="col-6">
-        <div class="border rounded-3 p-2 bg-white">
-          <span class="badge bg-danger mb-1">2. Foto Caja / Estado</span>
-          <img id="audImg2" src="https://via.placeholder.com/250x180?text=Foto+2" class="img-fluid img-preview-aud d-block mx-auto mb-2" onclick="ampliarFoto(this.src)">
-          <label class="btn btn-danger btn-sm w-100 fw-semibold rounded-3 mb-1">
-            Subir / Móvil
-            <input type="file" accept="image/*" capture="environment" hidden onchange="capturarFotoAuditoriaLocal(2, this)">
-          </label>
-          <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-bold rounded-3" onclick="abrirCamaraWeb(2, 'FOTOS')">📷 Cámara USB / PC</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="d-flex justify-content-between align-items-center gap-2">
-      <div id="msgGuardadoFotosAud" class="small fw-bold text-success"></div>
-      <button type="button" id="btnGuardarFotosLote" class="btn btn-success btn-sm fw-bold rounded-3 px-4" onclick="guardarFotosLoteAuditoria()">
-        ☁️ Guardar Fotos
-      </button>
-    </div>
-  </div>
-
-  <div id="listaLotesFotos" class="d-flex flex-column gap-2"></div>
-</div>
+<div class="d-flex justify-content-between align-items-center mb-2"><div><h6 class="fw-bold text-primary mb-0">📸 Evidencia Fotográfica en Tienda</h6><small>Sesiones en ejecución · edición de pendientes de prueba</small></div><button type="button" class="btn btn-outline-primary btn-sm" onclick="actualizarListaFotos92()">Actualizar lista</button></div>
+<div class="alert alert-info small">Completa fotografías faltantes sin modificar el conteo. Las evidencias existentes no se reemplazan en esta versión.</div>
+<div class="row g-2 mb-3"><div class="col-md-5"><select id="selSucursalFotos" class="form-select" onchange="renderTablaFotos()"><option value="TODAS">Todas las sedes</option></select></div><div class="col-md-7"><input id="txtBuscarFotos" class="form-control" placeholder="Filtrar por código o descripción" oninput="renderTablaFotos()"></div></div>
+<div id="panelEditorFotosAuditoria" class="border rounded-3 p-3 mb-3 d-none"><div class="d-flex justify-content-between"><strong id="tituloLoteFotos"></strong><button type="button" class="btn-close" onclick="cerrarEditorFotosAuditoria()"></button></div><div id="detalleEstadoSerialesFoto" class="small my-2"></div><div class="row g-2"><div class="col-6"><div class="small fw-bold">Foto 1 · Producto</div><img id="audImg1" class="img-fluid" alt="Foto pendiente" onclick="if(this.getAttribute('src'))ampliarFoto(this.src)"><div id="histFoto1" class="small text-muted mt-1"></div><div id="contCargaFoto1" class="mt-2 d-none"><button type="button" class="btn btn-outline-primary btn-sm" onclick="abrirCamaraPendiente92(1)">Cámara en vivo</button> <label class="btn btn-outline-primary btn-sm mb-0">Subir / Celular<input type="file" accept="image/*" class="d-none" onchange="cargarPendiente92(1,this)"></label></div></div><div class="col-6"><div class="small fw-bold">Foto 2 · Caja / Estado</div><img id="audImg2" class="img-fluid" alt="Foto pendiente" onclick="if(this.getAttribute('src'))ampliarFoto(this.src)"><div id="histFoto2" class="small text-muted mt-1"></div><div id="contCargaFoto2" class="mt-2 d-none"><button type="button" class="btn btn-outline-primary btn-sm" onclick="abrirCamaraPendiente92(2)">Cámara en vivo</button> <label class="btn btn-outline-primary btn-sm mb-0">Subir / Celular<input type="file" accept="image/*" class="d-none" onchange="cargarPendiente92(2,this)"></label></div></div></div></div>
+<div id="camaraPendiente92" class="d-none border rounded p-2 mb-2"><video id="videoPendiente92" autoplay playsinline muted class="w-100" style="max-height:240px"></video><button type="button" class="btn btn-success btn-sm" onclick="capturarPendiente92()">Capturar y guardar</button> <button type="button" class="btn btn-secondary btn-sm" onclick="cerrarCamaraPendiente92()">Cancelar cámara</button></div><div id="msgPendiente92" role="status" class="small mb-2"></div><div id="listaLotesFotos" class="d-flex flex-column gap-2"></div></div>

@@ -50,6 +50,11 @@ function hteAuthorized_(ss,u,d) {
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja'].includes(d.decision))throw Error('Voto no autorizado');return;}
   if(!aud)throw Error('Acción no autorizada');
+  if(accion==='configurar_dias_vivo'){sede(d.sucursal);if(!admin)throw Error('Configuración no autorizada');validarDias92_(d.minDias);return;}
+  if(accion==='completar_foto_vivo'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto))||! /^[a-zA-Z0-9_-]{1,80}$/.test(String(d.codigo||'')))throw Error('Foto inválida');return;}
+  if(accion==='listar_fotos_vivo')return;
+  if(accion==='consultar_foto_vivo'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto)))throw Error('Foto inválida');return;}
+  if(accion==='subir_foto_directa'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto)) || !/^[a-zA-Z0-9_-]{1,80}$/.test(String(d.codigo||'')))throw Error('Foto inválida');return;}
   if(accion==='iniciar_sesion_vivo'){sede(d.sesion?.sucursal);if(String(d.sesion?.auditor).replace('_',' ')!==carril)throw Error('Carril no autorizado');return;}
   if(accion==='registrar_bitacora_pistoleo'){sede(d.registro?.sucursal);if(String(d.registro?.carril).replace('_',' ')!==carril)throw Error('Carril no autorizado');d.registro.auditor=admin?'JOHAN (ADMIN)':u.role==='AUDITOR_1'?'JOHAN':'OSCAR';return;}
   if(['sync_disparo_vivo','guardar_auditoria_pistoleo','guardar_cruces_tienda'].includes(accion)){
@@ -77,7 +82,7 @@ function doPost(e) {
     return ejecutarOperacionAuth_({postData:{contents:JSON.stringify(d)}});
   }catch(err){return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
 }
-const FOLDER_ID_FOTOS = ''; // Dejar vacío para usar la carpeta Fotos_Comite_HTC
+// Sin carpeta alternativa: las fotos de prueba nunca usan producción.
 const NOMBRE_HOJA_COMITE = 'Comite_Decisiones';
 
 function leerDatosAuth_(e) {
@@ -105,6 +110,10 @@ function ejecutarOperacionAuth_(e) {
     const accion = data.accion;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
+    if (accion === 'configurar_dias_vivo') return responderJSON_(configurarDias92_(ss,data));
+    if (accion === 'completar_foto_vivo') return responderJSON_(completarFotoVivo92_(ss,data));
+    if (accion === 'listar_fotos_vivo') return responderJSON_({ok:true,lotes:listarFotosVivo92_(ss)});
+    if (accion === 'consultar_foto_vivo') return responderJSON_(consultarFotoVivo92_(ss,data));
     if (accion === 'votar') {
       return responderJSON_(registrarVotoComite_(ss, data));
     } else if (accion === 'importar_novedades') {
@@ -112,9 +121,13 @@ function ejecutarOperacionAuth_(e) {
     } else if (accion === 'foto') {
       return responderJSON_(guardarFotoDriveYHoja_(ss, data));
     } else if (accion === 'subir_foto_directa') {
+      const sesion = obtenerSesionPistoleoVivo_(ss, data.sucursal);
+      const item = sesion?.items.find(i => String(i.codigo) === String(data.codigo) && Number(i.cantFisica) > 0);
+      if (!item) throw Error('Producto no contado en esta sede');
       const url = subirBase64ADrive_(
         data.base64Data,
-        `${String(data.sucursal || 'HTC').trim()}_${String(data.codigo || 'SKU').trim()}_F${Number(data.numFoto || 1)}_${Date.now()}.jpg`
+        `${String(data.sucursal || 'HTC').trim()}_${String(data.codigo || 'SKU').trim()}_F${Number(data.numFoto || 1)}_${Date.now()}.jpg`,
+        trazabilidadFoto92_(sesion,item)
       );
       return responderJSON_({ ok: true, fotoUrl: url });
     } else if (accion === 'guardar_auditoria_pistoleo') {
@@ -131,8 +144,27 @@ function ejecutarOperacionAuth_(e) {
 
     return responderJSON_({ ok: false, error: 'Acción no reconocida: ' + accion });
   } catch (err) {
-    return responderJSON_({ ok: false, error: 'Operación rechazada o no completada. Revisar los datos.' });
+  const mensaje = String(err && err.message || '');
+  let diagnostico = 'ERROR_INTERNO';
+
+  if (/Producto no contado/i.test(mensaje)) {
+    diagnostico = 'PRODUCTO_NO_SINCRONIZADO';
+  } else if (/permission|permiso|authorization|autoriza|scope/i.test(mensaje)) {
+    diagnostico = 'ERROR_PERMISOS';
+  } else if (/carpeta|folder/i.test(mensaje)) {
+    diagnostico = 'ERROR_CARPETA_DRIVE';
+  } else if (/JPEG|base64|imagen/i.test(mensaje)) {
+    diagnostico = 'ERROR_FORMATO_IMAGEN';
   }
+
+  console.error('HTE AUTH - ' + diagnostico);
+
+  return responderJSON_({
+    ok: false,
+    error: 'Operación rechazada o no completada.',
+    diagnostico: diagnostico
+  });
+}
 }
 
 function responderJSON_(obj) {
@@ -533,9 +565,21 @@ function importarLotesComite_(ss, lotes) {
 
 // ==================== SUBIDA DE FOTOS A GOOGLE DRIVE ====================
 
-function subirBase64ADrive_(base64Data, nombreArchivo) {
+function subirBase64ADrive_(base64Data, nombreArchivo, trazabilidad) {
   if (!base64Data) return '';
-  throw Error('Fotos Drive deshabilitadas en el entorno AUTH de prueba');
+  hteTestSS_();
+  const id = PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
+  if (id !== '17wfppk_zKqD6yPTAJfRAQzIwnBCwIjA-') throw Error('Carpeta de prueba no autorizada');
+  const folder = DriveApp.getFolderById(id);
+  if (folder.getName() !== 'HTE_AUTH_FOTOS_PRUEBAS' || folder.getSharingAccess() !== DriveApp.Access.PRIVATE) throw Error('Carpeta de prueba no privada o nombre incorrecto');
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(base64Data));
+  if (!m || m[1].length > 1400000) throw Error('JPEG inválido o demasiado grande');
+  const bytes = Utilities.base64Decode(m[1]);
+  if (bytes.length < 4 || (bytes[0]&255)!==255 || (bytes[1]&255)!==216 || (bytes[bytes.length-2]&255)!==255 || (bytes[bytes.length-1]&255)!==217) throw Error('JPEG inválido');
+  const blob = Utilities.newBlob(bytes,'image/jpeg',String(nombreArchivo).replace(/[^a-zA-Z0-9_.-]/g,'_'));
+  const file = folder.createFile(blob);
+  if (trazabilidad) file.setDescription(JSON.stringify(trazabilidad));
+  return 'https://lh3.googleusercontent.com/d/'+file.getId()+'=w1000';
 }
 
 function guardarFotoDriveYHoja_(ss, data) {
@@ -739,6 +783,7 @@ function comprimirSesionLigera_(sesion) {
       precioVenta: Number(it.precioVenta || 0),
       estado: it.estado || 'Bueno / funcional',
       observacion: it.observacion || '',
+      fotoRequerida: it.fotoRequerida === true,
       foto1: convertirLinkFoto_(it.foto1 || ''),
       foto2: convertirLinkFoto_(it.foto2 || '')
     })),
@@ -769,7 +814,8 @@ function unificarDosMitades_(m1, m2) {
         precioVenta: Number(it.precioVenta || 0),
         estado: it.estado || 'Bueno / funcional',
         observacion: it.observacion || '',
-        foto1: convertirLinkFoto_(it.foto1 || ''),
+        fotoRequerida: it.fotoRequerida === true,
+      foto1: convertirLinkFoto_(it.foto1 || ''),
         foto2: convertirLinkFoto_(it.foto2 || '')
       };
     } else {
@@ -792,6 +838,7 @@ function unificarDosMitades_(m1, m2) {
       if (!mapaItems[it.codigo].precioVenta && it.precioVenta) mapaItems[it.codigo].precioVenta = Number(it.precioVenta);
       const f1 = convertirLinkFoto_(it.foto1 || '');
       const f2 = convertirLinkFoto_(it.foto2 || '');
+      if (it.fotoRequerida) mapaItems[it.codigo].fotoRequerida = true;
       if (f1) mapaItems[it.codigo].foto1 = f1;
       if (f2) mapaItems[it.codigo].foto2 = f2;
     }
@@ -805,6 +852,7 @@ function unificarDosMitades_(m1, m2) {
     sucursal: base.sucursal,
     razonSocial: base.razonSocial || m1?.razonSocial || m2?.razonSocial || '',
     mitadesCargadas: [m1 ? 'AUDITOR 1' : null, m2 ? 'AUDITOR 2' : null].filter(Boolean),
+    minDias: diasSesion92_(base),
     items: Object.values(mapaItems),
     sobrantes: [...(m1?.sobrantes || []), ...(m2?.sobrantes || [])],
     cruces: [...(m1?.cruces || []), ...(m2?.cruces || [])]
@@ -836,7 +884,7 @@ function guardarSesionPistoleoVivo_(ss,sesion) {
   try {
     const sh=obtenerHojaSesionVivo_(ss), suc=String(sesion.sucursal).trim().toUpperCase(), fila=filaSesion92_(sh,suc,true), lane=carril92_(sesion.auditor), m=leerSesion92_(sh,fila);
     let cambio = false;
-    if(!m[lane]) {m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];cambio=true;}
+    if(!m[lane]) {m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
     for (const mitad of m) {
       if (mitad && String(mitad.razonSocial || '').trim().toUpperCase() === String(sesion.razonSocial || '').trim().toUpperCase()) {
         if (completarCostos92_(mitad, sesion)) cambio=true;
@@ -868,7 +916,8 @@ function aplicarDisparoEnVivo_(ss,p) {
       if(!it)err('PLU no existe en el carril');
       const duplicado=serial&&m.some(z=>z?.items.some(i=>(i.serialesEscaneados||[]).some(v=>String(v).toUpperCase()===serial)));
       if(!duplicado){if(it.cantFisica>=it.cantTeorica)err('Conteo completo');it.cantFisica++;if(serial)it.serialesEscaneados.push(serial);}
-      if(p.estado)it.estado=p.estado;if(p.observacion)it.observacion=p.observacion;foto(it);
+      if(Number(it.dias)>=diasSesion92_(obj))it.fotoRequerida=true;
+       if(p.estado)it.estado=p.estado;if(p.observacion)it.observacion=p.observacion;foto(it);
     } else if(p.tipo==='DESHACER_ITEM'){
       if(!it)err('PLU no existe');if(serial){const idx=it.serialesEscaneados.indexOf(serial);if(idx<0)err('Serial no pertenece al carril');it.serialesEscaneados.splice(idx,1);}else if(it.cantFisica<=0)err('No hay unidad para deshacer');it.cantFisica=Math.max(0,it.cantFisica-1);
     } else if(p.tipo==='FOTO_ITEM'){if(!it)err('PLU no existe');foto(it);}
@@ -888,5 +937,119 @@ function aplicarDisparoEnVivo_(ss,p) {
     return {ok:true,sesion:unificarDosMitades_(...m)};
   }finally{lock.releaseLock();}
 }
+function autorizarDrivePruebas() {
+  const id = PropertiesService.getScriptProperties()
+    .getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
 
-// Recuperación de fotos de producción excluida intencionalmente del entorno de prueba.
+  const carpeta = DriveApp.getFolderById(id);
+
+  if (carpeta.getName() !== 'HTE_AUTH_FOTOS_PRUEBAS') {
+    throw new Error('Carpeta incorrecta');
+  }
+
+  if (carpeta.getSharingAccess() !== DriveApp.Access.PRIVATE) {
+    throw new Error('La carpeta debe ser privada');
+  }
+
+  const archivo = carpeta.createFile(
+    'HTE_PRUEBA_ESCRITURA.txt',
+    'Prueba de almacenamiento HTE AuditPro V92'
+  );
+
+  console.log('Carpeta: ' + carpeta.getName());
+  console.log('Privacidad: ' + carpeta.getSharingAccess());
+  console.log('Archivo creado: ' + archivo.getName());
+  console.log('ESCRITURA EXITOSA');
+}
+// Solo subida a carpeta privada de pruebas. Consulta autenticada de imágenes pendiente.
+
+// Consulta autenticada de evidencias en sesiones de pruebas. Sin alterar conteos.
+function listarFotosVivo92_(ss) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const sh = ss.getSheetByName('Sesion_Pistoleo_Vivo');
+    if (!sh || sh.getLastRow() < 2) return [];
+    const sedes = sh.getRange(2,1,sh.getLastRow()-1,1).getValues();
+    const lotes = [];
+    sedes.forEach((r,n) => {
+      const sede = String(r[0] || '').trim().toUpperCase();
+      if (!HTE_BOG.includes(sede)) return;
+      const sesion = unificarDosMitades_(...leerSesion92_(sh,n+2));
+      if (!sesion || String(sesion.sucursal).trim().toUpperCase() !== sede) return;
+      for (const i of sesion.items) {
+        if (!loteFotoElegible92_(i,sesion)) continue;
+        lotes.push({sucursal:sede,codigo:String(i.codigo),descripcion:String(i.descripcion||''),dias:i.dias,minDias:sesion.minDias,cantidad:i.cantFisica,seriales:i.serialesEscaneados||[],estado:i.estado,observacion:i.observacion,foto1:Boolean(idFotoVivo92_(i.foto1)),foto2:Boolean(idFotoVivo92_(i.foto2))});
+      }
+    });
+    return lotes;
+  } finally {lock.releaseLock();}
+}
+function idFotoVivo92_(url) {
+  const m = /^https:\/\/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]{15,})(?:=w1000)?$/.exec(String(url||''));
+  return m ? m[1] : '';
+}
+function consultarFotoVivo92_(ss,d) {
+  const sede=String(d.sucursal||'').trim().toUpperCase();
+  const num=Number(d.numFoto);
+  if(!HTE_BOG.includes(sede)||![1,2].includes(num))throw Error('Foto inválida');
+  const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');
+  if(!sh)throw Error('No hay sesión');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  let id;
+  try {
+    const sesion=unificarDosMitades_(...leerSesion92_(sh,filaSesion92_(sh,sede,false)));
+    const item=sesion?.items.find(i=>String(i.codigo)===String(d.codigo)&&loteFotoElegible92_(i,sesion));
+    id=idFotoVivo92_(item?.['foto'+num]);
+  } finally {lock.releaseLock();}
+  if(!id) return {ok:false,error:'No hay evidencia vinculada'};
+  const folderId=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
+  if(folderId!=='17wfppk_zKqD6yPTAJfRAQzIwnBCwIjA-')throw Error('Carpeta no autorizada');
+  const folder=DriveApp.getFolderById(folderId);
+  if(folder.getName()!=='HTE_AUTH_FOTOS_PRUEBAS'||folder.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Carpeta no privada');
+  const file=DriveApp.getFileById(id), parents=file.getParents();
+  let pertenece=false;
+  while(parents.hasNext())if(parents.next().getId()===folderId)pertenece=true;
+  const prefijo=(sede+'_'+String(d.codigo)+'_F'+num+'_').replace(/[^a-zA-Z0-9_.-]/g,'_');
+  if(!pertenece||!file.getName().startsWith(prefijo)||file.isTrashed()||file.getMimeType()!=='image/jpeg'||file.getSize()>1050000)throw Error('Imagen no autorizada');
+  return {ok:true,imagen:'data:image/jpeg;base64,'+Utilities.base64Encode(file.getBlob().getBytes()),trazabilidad:leerTrazabilidadFoto92_(file.getDescription())};
+}
+
+// Umbral compartido de la sesión activa; no modifica conteos ni URLs.
+function validarDias92_(v){if(typeof v!=='number'||!Number.isInteger(v)||v<1||v>36500)throw Error('Días inválidos');return v;}
+function diasSesion92_(s){const v=s?.minDias;return Number.isInteger(v)&&v>=1&&v<=36500?v:120;}
+function loteFotoElegible92_(i,s){return Boolean(i && (idFotoVivo92_(i.foto1)||idFotoVivo92_(i.foto2)||(Number(i.cantFisica)>0&&(i.fotoRequerida||Number(i.dias)>=diasSesion92_(s)||String(i.estado||'').toUpperCase()==='BAJA'))));}
+function configurarDias92_(ss,d){
+ const dias=validarDias92_(d.minDias),suc=String(d.sucursal).trim().toUpperCase();
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');if(!sh)throw Error('No hay sesión');
+ const fila=filaSesion92_(sh,suc,false),m=leerSesion92_(sh,fila);if(!fila||!m.some(Boolean))throw Error('No hay sesión');
+ for(const mitad of m){if(!mitad)continue;const anterior=diasSesion92_(mitad);for(const i of mitad.items){if(Number(i.cantFisica)>0&&Number(i.dias)>=Math.min(anterior,dias))i.fotoRequerida=true;}mitad.minDias=dias;}
+ escribirSesion92_(sh,fila,suc,...m);return {ok:true,minDias:dias};
+ }finally{lock.releaseLock();}
+}
+
+// Completar solo una evidencia ausente; no cambia cantidades ni eventos.
+function completarFotoVivo92_(ss,d){
+ const sede=String(d.sucursal||'').trim().toUpperCase(), codigo=String(d.codigo||''), num=Number(d.numFoto), campo='foto'+num;
+ if(!HTE_BOG.includes(sede)||![1,2].includes(num)||! /^[a-zA-Z0-9_-]{1,80}$/.test(codigo)||!d.base64Data)throw Error('Foto inválida');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');if(!sh)throw Error('No hay sesión');
+  const fila=filaSesion92_(sh,sede,false);if(!fila)throw Error('No hay sesión');
+  const m=leerSesion92_(sh,fila), sesion=unificarDosMitades_(...m);
+  const it=sesion?.items.find(i=>String(i.codigo)===codigo);
+  if(!it||Number(it.cantFisica)<=0||!loteFotoElegible92_(it,sesion))throw Error('Producto no contado o no elegible');
+  const coincidencias=m.flatMap(z=>(z?.items||[]).filter(i=>String(i.codigo)===codigo));
+  if(coincidencias.some(i=>i[campo]))return {ok:false,error:'Ya existe evidencia. Actualiza la lista.'};
+  const url=subirBase64ADrive_(d.base64Data,`${sede}_${codigo}_F${num}_${Date.now()}.jpg`,trazabilidadFoto92_(sesion,it));
+  if(!idFotoVivo92_(url))throw Error('Imagen no guardada');
+  const objetivo=coincidencias.find(i=>Number(i.cantFisica)>0);if(!objetivo)throw Error('Producto no contado');
+  objetivo[campo]=url;objetivo.fotoRequerida=true;
+  escribirSesion92_(sh,fila,sede,...m);
+  return {ok:true,numFoto:num,trazabilidad:trazabilidadFoto92_(sesion,it)};
+ }finally{lock.releaseLock();}
+}
+
+// Metadatos del servidor por archivo, nunca inferidos para fotos anteriores.
+function trazabilidadFoto92_(sesion,item){return {tipo:'HTE_FOTO_V92',minDias:diasSesion92_(sesion),dias:Number(item.dias||0)};}
+function leerTrazabilidadFoto92_(raw){try{const t=JSON.parse(raw);if(t.tipo==='HTE_FOTO_V92'&&Number.isInteger(t.minDias)&&t.minDias>=1&&t.minDias<=36500&&Number.isFinite(t.dias))return {minDias:t.minDias,dias:t.dias};}catch(e){}return null;}
