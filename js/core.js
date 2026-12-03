@@ -1,5 +1,5 @@
-const API_URL = 'https://script.google.com/macros/s/AKfycbxfufJTUJK4jp9rr2_JHCGIZZCvFVSMi5USIazdQ1H5lMygCc7QnF1OaLuaOqrFcdQ-0w/exec';
-const APP_VER = '91';
+const API_URL = 'https://script.google.com/macros/s/AKfycbzkznECKrygK0ePK6R3bL5MHR2AuIJMSv6t36NKpkEkLLjVA6HbZTumd0vHouWcRc7_Aw/exec';
+const APP_VER = '92';
 
 let MIN_DIAS_COMITE = Number(localStorage.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = localStorage.getItem('htc_pedir_fotos_120') !== '0';
@@ -272,8 +272,9 @@ async function cargarDatos() {
     loader.classList.remove('d-none');
   }
   try {
-    const resp = await fetch(API_URL);
+    const resp = await fetch(API_URL + (typeof sesionPistoleo !== 'undefined' && sesionPistoleo?.sucursal ? '?sucursal='+encodeURIComponent(sesionPistoleo.sucursal) : ''));
     const data = await resp.json();
+    if (!data.ok) throw Error(data.error || "Error consultando servidor");
     listaComite = (data.comite || [])
       .filter(x => Number(x.dias || 0) >= MIN_DIAS_COMITE)
       .map(x => {

@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HTE AuditPro – Sistema Integral de Auditoría</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="css/global.css?v=91">
+  <link rel="stylesheet" href="css/global.css?v=92">
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 
@@ -36,10 +37,31 @@
     <div class="col-12 col-md-7 p-4 p-md-5 bg-white">
       <div class="d-flex justify-content-between align-items-center mb-3">
         <p class="text-muted fw-semibold mb-0" style="font-size: 0.92rem;">Selecciona un módulo para desplegar</p>
-        <span id="estadoSincInicio" class="badge bg-success rounded-pill">🟢 Sinc.</span>
+        <span id="estadoSincInicio" class="badge bg-success rounded-pill">⚪ Por verificar</span>
       </div>
 
       <!-- Alerta automática de conteos locales recuperables -->
+       <!-- AUTENTICACIÓN GOOGLE HTE AUDITPRO -->
+<div class="border rounded-4 p-3 mb-3 bg-light text-center">
+
+    <h6 class="fw-bold mb-1">
+        Acceso corporativo
+    </h6>
+
+    <p class="small text-muted mb-3">
+        Selecciona tu cuenta de Google para continuar.
+    </p>
+
+    <div id="googleLoginButton"
+         class="d-flex justify-content-center">
+    </div>
+
+    <div id="estadoGoogleAuth"
+         class="small text-muted mt-2">
+        Identificación individual de usuarios.
+    </div>
+
+</div>
       <div id="alertaRecuperacionLocal" class="mb-3"></div>
 
       <div class="accordion accordion-flush d-flex flex-column gap-3" id="accordionAccesoPrincipal">
@@ -140,7 +162,7 @@
       <div class="d-flex flex-wrap align-items-center gap-2">
         <h5 class="fw-bold mb-0" style="letter-spacing: -0.3px;">HTE AuditPro</h5>
         <span class="badge bg-white text-dark fw-bold rounded-pill px-3 py-1" id="badgeRolUsuario" style="font-size: 0.7rem;">👤 Sin identificar</span>
-        <span id="estadoSincGlobal" class="badge bg-success rounded-pill px-2 py-1" style="font-size: 0.7rem;">🟢 Sinc.</span>
+        <span id="estadoSincGlobal" class="badge bg-success rounded-pill px-2 py-1" style="font-size: 0.7rem;">⚪ Por verificar</span>
       </div>
       <button type="button" class="btn-cambiar-perfil-pro flex-shrink-0" onclick="HTC.Auth.cerrarSesionPerfil()">
         <span>🔄</span> Cambiar perfil
@@ -245,10 +267,11 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="js/storage-blindado.js?v=91"></script>
-<script src="js/roles-inicio.js?v=91"></script>
-<script src="js/core.js?v=91"></script>
-<script src="js/operacion-pistoleo.js?v=91"></script>
-<script src="js/reportes-cierre.js?v=91"></script>
+<script src="js/storage-blindado.js?v=92"></script>
+<script src="js/roles-inicio.js?v=92"></script>
+<script src="js/core.js?v=92"></script>
+<script src="js/operacion-pistoleo.js?v=92"></script>
+<script src="js/reportes-cierre.js?v=92"></script>
+<script src="js/auth-google.js?v=92"></script>
 </body>
 </html>

@@ -176,10 +176,14 @@ HTC.Auth = (() => {
   }
 
   async function retomarConteoLocal(sucursal) {
-    if (!sesionUsuario) {
-      await iniciarPerfil('AUDITOR_BOGOTA', 'AUDITOR_1', 'JOHAN');
-    }
     const sesion = await HTC.Storage.recuperarSesion(sucursal);
+    if (!sesion) return alert('No hay respaldo disponible');
+    if (!sesionUsuario) {
+      const aud = String(sesion.auditor || '').replace(/_/g,' ').toUpperCase();
+      if (!['AUDITOR 1','AUDITOR 2'].includes(aud)) return alert('Selecciona tu perfil antes de recuperar.');
+      if (!confirm('Recuperar como '+aud+'?')) return;
+      await iniciarPerfil('AUDITOR_BOGOTA', aud.replace(' ','_'), aud==='AUDITOR 1'?'JOHAN':'OSCAR');
+    }
     if (sesion && typeof sesionPistoleo !== 'undefined') {
       window.sesionPistoleo = sesion;
       if (typeof restaurarUIPistoleo === 'function') restaurarUIPistoleo();

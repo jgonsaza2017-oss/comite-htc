@@ -152,7 +152,7 @@ async function cambiarTiendaActivaPistoleo(valor) {
   localStorage.setItem('htc_tienda_activa', suc);
   if (!suc) return;
   if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
-    localStorage.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify(sesionPistoleo));
+    try { localStorage.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify({...sesionPistoleo,items:sesionPistoleo.items.map(({foto1,foto2,...resto})=>resto)})); } catch(e) { console.warn(e); }
     if (window.HTC?.Storage) await HTC.Storage.guardarSesion(sesionPistoleo);
   }
 
@@ -409,20 +409,22 @@ async function inicializarModuloPistoleo() {
   aplicarEtiquetasMinDiasPistoleo();
   if (sesionPistoleo?.items?.length) { sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal); restaurarUIPistoleo(); }
   const bdgInit = document.getElementById('badgeSyncVivoPistoleo');
-  if (bdgInit) bdgInit.innerText = `🟢 Sinc. ${new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  if (bdgInit) bdgInit.innerText = "⚪ Por verificar";
+  HTC.Storage.actualizarIndicadorRed();
   if (!window.intervaloSyncPistoleo) {
     window.intervaloSyncPistoleo = setInterval(async () => {
       if (vistaActual === 'pistoleo' && sesionPistoleo && !syncVivoEnCurso && !document.hidden) {
         syncVivoEnCurso = true;
         const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         try {
-          const d = await (await fetch(API_URL)).json();
+          const d = await (await fetch(API_URL + "?sucursal=" + encodeURIComponent(sesionPistoleo.sucursal))).json();
+          if (!d.ok) throw Error(d.error || "Consulta rechazada");
           if (d.sesionVivo && normSuc(d.sesionVivo.sucursal) === normSuc(sesionPistoleo.sucursal)) fusionarProgresoEnVivo(d.sesionVivo);
           const bdg = document.getElementById('badgeSyncVivoPistoleo');
-          if (bdg) bdg.innerText = `🟢 Sinc. ${hora}`;
+          if (bdg) HTC.Storage.actualizarIndicadorRed();
         } catch (e) {
           const bdg = document.getElementById('badgeSyncVivoPistoleo');
-          if (bdg) bdg.innerText = `🟡 Local · ${hora}`;
+          if (bdg) HTC.Storage.fail(e);
         } finally { syncVivoEnCurso = false; }
       }
     }, 4500);
@@ -474,6 +476,7 @@ function subirYUnirMitadLike() {
         const rsFila = normCat(obtenerCampoFilaLike(clean, ['Razon Social', 'Razón Social', 'Empresa']));
         if (!rsDetectada && rsFila) rsDetectada = rsFila;
         if (!tiendaNombre && sucFila) { tiendaNombre = sucFila; seleccionarTiendaEnDropdown(tiendaNombre); }
+        if (sucFila !== tiendaNombre) throw Error("Excel contiene otra sede: " + sucFila);
         if (!codigo || codigo === '0' || !desc || desc === '0') return;
         if (serial && serial !== 'NAN' && serial !== 'NONE') { if (vistos.has(`${codigo}|${serial}`)) return; vistos.add(`${codigo}|${serial}`); }
 
@@ -514,6 +517,7 @@ function subirYUnirMitadLike() {
       if (rsDetectada) localStorage.setItem('htc_razon_social_activa', rsDetectada);
 
       let sesionNueva = { sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
+      const baseImportada = JSON.parse(JSON.stringify(sesionNueva));
       const sesionPrevia = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
         ? sesionPistoleo
         : (window.HTC?.Storage ? await HTC.Storage.recuperarSesion(sucursalFinal) : null);
@@ -528,15 +532,9 @@ function subirYUnirMitadLike() {
       enfocarPistola();
 
       try {
-        const dRem = await (await fetch(API_URL)).json();
-        if (dRem.sesionVivo && normSuc(dRem.sesionVivo.sucursal) === sucursalFinal) sesionNueva = consolidarSesionesInventarioTotal(dRem.sesionVivo, sesionNueva);
-        const res = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'iniciar_sesion_vivo', sesion: sesionNueva }) })).json();
-        if (res.ok && res.sesion && normSuc(res.sesion.sucursal) === sucursalFinal) {
-          sesionPistoleo = consolidarSesionesInventarioTotal(sesionNueva, res.sesion);
-          guardarSesionPistoleoLocal();
-          restaurarUIPistoleo();
-        }
-      } catch (errSync) {}
+        await HTC.Storage.encolar({accion:'iniciar_sesion_vivo',sesion:baseImportada});
+        if (!await HTC.Storage.procesarCola()) msg.innerText += ' · Pendiente de confirmar en nube';
+      } catch (errSync) { HTC.Storage.fail(errSync); msg.innerText += ' · Sin confirmar en nube'; }
     } catch (err) { msg.innerText = '⚠️ Error al leer el Excel: ' + (err?.message || 'formato inválido.'); }
   };
   reader.readAsArrayBuffer(file);
@@ -547,7 +545,8 @@ async function unirseASesionVivo() {
   const sucSel = normSuc(document.getElementById('txtTiendaPistoleo')?.value || sesionPistoleo?.sucursal || '');
   msg.innerText = '📡 Conectando y cruzando avances desde Google Sheets...';
   try {
-    const data = await (await fetch(API_URL)).json();
+    if (!sucSel) { msg.innerText = "Selecciona una sede antes de consultar."; return; }
+    const data = await (await fetch(API_URL + "?sucursal=" + encodeURIComponent(sucSel))).json();
     if (!data.sesionVivo?.items?.length) { msg.innerText = '⚠️ Aún no hay inventario cargado en la nube.'; return; }
     const sucRem = normSuc(data.sesionVivo.sucursal);
     if (sucSel && sucRem && sucSel !== sucRem) {
@@ -568,24 +567,12 @@ function enviarDisparoEnVivo(payload) {
   const aud = obtenerAuditorActivoPistoleo();
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
 
-  if (window.HTC?.Storage && payload.codigo) {
-    HTC.Storage.encolarLectura({
-      sucursal: normSuc(sesionPistoleo.sucursal),
-      carril: aud.replace(/\s+/g, '_'),
-      auditor: perfil?.nombre || aud,
-      codigo: payload.codigo,
-      descripcion: payload.descripcion || '',
-      delta: payload.tipo === 'DESHACER_ITEM' ? -1 : 1,
-      modo: payload.modo || 'PISTOLA',
-      estado: payload.estado || 'Bueno / funcional',
-      observacion: payload.observacion || ''
-    });
-  }
-
-  fetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'sync_disparo_vivo', sucursal: normSuc(sesionPistoleo.sucursal), auditor: aud, ...payload }) })
-    .then(r => r.json())
-    .then(res => { if (res.ok && res.sesion && normSuc(res.sesion.sucursal) === normSuc(sesionPistoleo?.sucursal)) fusionarProgresoEnVivo(res.sesion); })
-    .catch(() => {});
+  const eventId = HTC.Storage.id();
+  const body = {accion:'sync_disparo_vivo',sucursal:normSuc(sesionPistoleo.sucursal),auditor:aud,...payload,eventId};
+  HTC.Storage.encolar(body).then(() => {
+    if (payload.codigo && ['ITEM_OK','DESHACER_ITEM','SOBRANTE','ELIMINAR_SOB'].includes(payload.tipo)) return HTC.Storage.encolarLectura({
+      sucursal:body.sucursal,carril:aud.replace(/\s+/g,'_'),auditor:perfil?.nombre||aud,codigo:payload.codigo,descripcion:payload.descripcion||'',delta:['DESHACER_ITEM','ELIMINAR_SOB'].includes(payload.tipo)?-1:1,modo:payload.modo||'PISTOLA',estado:payload.estado||'',observacion:payload.observacion||''});
+  }).catch(HTC.Storage.fail);
 }
 
 function fusionarProgresoEnVivo(remoto) {
@@ -657,9 +644,10 @@ function aprobarMinDiasComite() {
 
 const sincronizarYRefrescarLider = async () => { await unirseASesionVivo(); };
 
-function reiniciarSesionPistoleo() {
+async function reiniciarSesionPistoleo() {
   const sucActual = normSuc(sesionPistoleo?.sucursal || document.getElementById('txtTiendaPistoleo')?.value || '');
   if (!confirm(`¿Borrar el conteo actual en memoria${sucActual ? ' de ' + sucActual : ''}?`)) return;
+  try { if(sucActual) await HTC.Storage.eliminarSesion(sucActual); } catch(e) { alert(e.message); return; }
   if (sucActual) localStorage.removeItem(claveSesionPorSede(sucActual));
   ['htc_sesion_pistoleo', 'htc_plus_foto_pedida', 'htc_seriales_deshechos', 'htc_ajustes_deshacer_plu', 'htc_sobrantes_eliminados'].forEach(k => localStorage.removeItem(k));
   plusConFotoPedida.clear(); serialesDeshechosLocal.clear(); sobrantesEliminadosLocal.clear(); ajustesDeshacerPorPlu = {};
@@ -1316,6 +1304,7 @@ async function ejecutarCruceInventario(idxSob, codigoFaltante) {
     pluFaltante: itemFalt.codigo,
     descFaltante: itemFalt.descripcion,
     pluSobrante: sob.codigo,
+    serialSobrante: sob.serial || "",
     descSobrante: sob.descripcion,
     cantidad: 1,
     motivo: 'Cruce físico en punto de venta',
@@ -1515,7 +1504,7 @@ async function cerrarYEnviarAuditoriaTienda() {
   const btn = document.getElementById('btnCerrarTiendaSync'), msg = document.getElementById('msgCierrePistoleo');
   btn.disabled = true; msg.innerText = 'Sincronizando y guardando cierre en Sheets...';
   const suc = normSuc(sesionPistoleo.sucursal);
-  try { const dPre = await (await fetch(API_URL)).json(); if (dPre.sesionVivo && normSuc(dPre.sesionVivo.sucursal) === suc) fusionarProgresoEnVivo(dPre.sesionVivo); } catch (e) {}
+  try { if (!await HTC.Storage.procesarCola() || (await HTC.Storage.pendientes()).length) throw Error("Hay movimientos pendientes"); const dPre = await (await fetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json(); if (!dPre.ok || !dPre.sesionVivo) throw Error("Sesión remota no confirmada"); if (normSuc(dPre.sesionVivo.sucursal) === suc) fusionarProgresoEnVivo(dPre.sesionVivo); } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
 
   const faltantes = sesionPistoleo.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica).map(it => ({
     codigo: it.codigo, descripcion: it.descripcion, familia: it.familia || '', categoria: it.categoria || '',

@@ -106,12 +106,12 @@ function imprimirOrdenPDFComiteSedeActual() {
   const itemsTienda = listaComite.filter(x => String(x.sucursal || '').trim().toUpperCase() === sucursalObjetivo);
   const itemsConDecision = itemsTienda.filter(x => {
     const c = String(x.consenso || '').toUpperCase();
-    return c.startsWith('APROBADO') || leerVotoDeItem(x, 'OSMEL') || leerVotoDeItem(x, 'ANGELICA') || leerVotoDeItem(x, 'ORLANDO') || leerVotoDeItem(x, 'ANDRES');
+    return /^APROBADO\s*:/.test(c) && ['OSMEL','ANGELICA','ORLANDO','ANDRES'].every(k=>leerVotoDeItem(x,k));
   });
 
-  const baseImprimir = itemsConDecision.length ? itemsConDecision : itemsTienda;
+  const baseImprimir = itemsConDecision;
   if (!baseImprimir.length) {
-    return alert(`No hay ítems registrados para la sede ${sucursalObjetivo}.`);
+    return alert(`No hay decisiones aprobadas 4/4 para la sede ${sucursalObjetivo}.`);
   }
 
   const razonSocial = baseImprimir[0]?.razonSocial || 'HTC';
@@ -298,9 +298,8 @@ async function emitirVotoComite(decision) {
     return;
   }
 
-  if (!item.votos) item.votos = {};
-  item.votos[claveVoto] = decision;
-  renderFichaComite();
+  if (item._votoEnCurso) return;
+  item._votoEnCurso = true;
 
   try {
     const resp = await fetch(API_URL, {
@@ -313,12 +312,15 @@ async function emitirVotoComite(decision) {
       })
     });
     const res = await resp.json();
-    if (res && res.consenso) {
-      item.consenso = res.consenso;
-    }
+    if (!res?.ok) throw Error(res?.error || "Voto no confirmado");
+    if (!item.votos) item.votos = {};
+    item.votos[claveVoto] = decision;
+    item.consenso = res.consenso;
+    renderFichaComite();
   } catch (e) {
-    console.warn('Error enviando voto a Sheets:', e);
-  }
+    alert('Voto no confirmado: ' + e.message);
+    return;
+  } finally { item._votoEnCurso = false; }
 
   if (indiceComite < listaFiltrada.length - 1) {
     indiceComite += 1;
