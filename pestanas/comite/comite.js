@@ -15,7 +15,7 @@ function opcionesComite(id, valores, inicial, etiqueta) {
   sel.value = unicos.includes(anterior) ? anterior : inicial;
 }
 function poblarSucursales() {
-  const finalizadas=document.getElementById('selEstadoComite')?.value==='COMPLETOS_2_2';
+  const finalizadas=['COMPLETOS_2_2','DEFINITIVAS_PENDIENTES','DEFINITIVAS_REGISTRADAS'].includes(document.getElementById('selEstadoComite')?.value);
   const sedes=[...new Set(listaComite.map(x=>claveClasificacionComite(x.sucursal)))];
   const grupos=sedes.map(s=>{const items=listaComite.filter(x=>claveClasificacionComite(x.sucursal)===s);return {s,n:items.length,v:items.filter(x=>votosRegistradosComite(x)===2).length,parcial:items.some(x=>votosRegistradosComite(x)>0)};});
   const sel=document.getElementById('selSucursalComite');if(!sel)return;
@@ -83,7 +83,7 @@ function aplicarFiltrosComite(reiniciar = false) {
   listaFiltrada = listaComite.filter(item => {
     const sucItem = String(item.sucursal || '').trim().toUpperCase();
     if (sede !== 'TODAS' && sucItem !== sede) return false;
-    if(estado!=='COMPLETOS_2_2' && listaComite.filter(x=>claveClasificacionComite(x.sucursal)===sucItem).every(x=>votosRegistradosComite(x)===2)) return false;
+    if(!['COMPLETOS_2_2','DEFINITIVAS_PENDIENTES','DEFINITIVAS_REGISTRADAS'].includes(estado) && listaComite.filter(x=>claveClasificacionComite(x.sucursal)===sucItem).every(x=>votosRegistradosComite(x)===2)) return false;
     if (familia && claveClasificacionComite(item.familia)!==familia) return false;
     if (categoria && claveClasificacionComite(item.categoria)!==categoria) return false;
 
@@ -97,6 +97,8 @@ function aplicarFiltrosComite(reiniciar = false) {
     if (estado === 'PENDIENTES_MI_VOTO' && (!claveVoto || miVoto !== '')) return false;
     if (estado === 'COMPLETOS_2_2' && !completos) return false;
     if (estado === 'INCOMPLETOS' && completos) return false;
+    if (estado === 'DEFINITIVAS_PENDIENTES' && !pendienteDefinitiva92(item)) return false;
+    if (estado === 'DEFINITIVAS_REGISTRADAS' && !definitivaRegistrada92(item)) return false;
 
     if (texto) {
       const blob = `${item.codigo || ''} ${item.descripcion || ''} ${item.seriales || ''} ${item.observacion || ''} ${sucItem}`.toLowerCase();
@@ -124,6 +126,7 @@ function renderComite() {
     if(btn && window.matchMedia?.('(max-width:576px)').matches) alternarFiltrosComite(btn);
   }
   aplicarFiltrosComite();
+  actualizarNotificaciones92();
 }
 
 function moverComite(delta) {
@@ -152,7 +155,7 @@ function imprimirOrdenPDFComiteSedeActual() {
   const itemsConDecision = itemsTienda.filter(x => {
     const c = String(x.consenso || '').toUpperCase();
     const votos=['ORLANDO','ANDRES','OSMEL','ANGELICA'].map(k=>leerVotoDeItem(x,k)).filter(Boolean);
-    return /^APROBADO\s*:/.test(c) && ['ORLANDO','ANDRES'].every(k=>leerVotoDeItem(x,k)) && new Set(votos).size===1;
+    return (/^APROBADO DEFINITIVO:/.test(c) && ['ORLANDO','ANDRES'].every(k=>leerVotoDeItem(x,k))) || /^APROBADO\s*:/.test(c) && ['ORLANDO','ANDRES'].every(k=>leerVotoDeItem(x,k)) && new Set(votos).size===1;
   });
 
   const baseImprimir = itemsConDecision;
@@ -314,21 +317,24 @@ function renderFichaComite() {
       <div class="comite-seccion-titulo justify-content-center">Registrar decisión</div>
       <div class="row g-2 comite-botones">
         <div class="col-6 col-md-4">
-          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-desc w-100" onclick="emitirVotoComite('Descuento')">Descuento</button>
+          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-desc w-100" onclick="abrirDetalleVoto92('Descuento')">Descuento</button>
         </div>
         <div class="col-6 col-md-4">
-          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-obs w-100" onclick="emitirVotoComite('Obsequio / Merch')">Obsequio</button>
+          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-obs w-100" onclick="abrirDetalleVoto92('Obsequio / Merch')">Obsequio</button>
         </div>
         <div class="col-6 col-md-4">
-          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-tras w-100" onclick="emitirVotoComite('Traslado')">Traslado</button>
+          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-tras w-100" onclick="abrirDetalleVoto92('Traslado')">Traslado</button>
         </div>
         <div class="col-6 col-md-6">
-          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-reem w-100" onclick="emitirVotoComite('Reempaque')">Reempaque</button>
+          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-reem w-100" onclick="abrirDetalleVoto92('Reempaque')">Reempaque</button>
         </div>
         <div class="col-12 col-md-6">
-          <button type="button" ${HTC.GoogleAuth.usuario()?.admin ? 'disabled' : ''} class="btn-decision btn-baja w-100" onclick="emitirVotoComite('Baja')">Dar de baja</button>
+          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-baja w-100" onclick="abrirDetalleVoto92('Baja')">Dar de baja</button>
         </div>
+        <div class="col-12"><button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn btn-outline-secondary btn-sm w-100" onclick="abrirDetalleVoto92('Otra opción')">Otra opción</button></div>
       </div>
+      ${/^APROBADO DEFINITIVO:/.test(item.consenso||'')?`<div class="alert alert-success small mt-2">${escapeComite(item.consenso)}</div>`:''}
+      ${HTC.GoogleAuth.usuario()?.admin?`<button class="btn btn-outline-success btn-sm w-100 mt-2" ${votosCompletos?'':'disabled'} onclick="abrirDefinitiva92()">${/^APROBADO DEFINITIVO:/.test(item.consenso||'')?'Revisar decisión definitiva':'Decisión definitiva'}</button>`:''}
       </div></div>
     </div>
   `;
@@ -366,7 +372,17 @@ function abrirModalSerialesComite() {
   new bootstrap.Modal(document.getElementById('modalSeriales')).show();
 }
 
-async function emitirVotoComite(decision) {
+function abrirDetalleVoto92(decision) {
+  const item=listaFiltrada[indiceComite];if(!item||!obtenerClaveVotoUsuario())return;
+  const dlg=document.createElement('dialog');dlg.style.cssText='max-width:min(94vw,480px);width:100%;border:0;border-radius:14px;padding:20px;box-shadow:0 12px 40px #0004';
+  const descuento=decision==='Descuento';
+  dlg.innerHTML=`<form><h5>${escapeComite(decision)}</h5>${descuento?'<label class="form-label">Modalidad</label><select class="form-select mb-2" name="modo"><option value="pct">Porcentaje</option><option value="precio">Precio final COP</option></select><input class="form-control" name="valor" type="number" min="0" max="100" step="0.01" required><p class="small mt-2" data-calculo></p>':'<label class="form-label">'+escapeComite(({Traslado:'Sucursal o bodega de destino','Obsequio / Merch':'Condición comercial',Reempaque:'Instrucciones de acondicionamiento',Baja:'Justificación','Otra opción':'Propuesta'})[decision])+'</label><textarea class="form-control" name="detalle" maxlength="500" required rows="4"></textarea>'}<div class="d-flex justify-content-end gap-2 mt-3"><button type="button" class="btn btn-outline-secondary btn-sm" data-cancel>Cancelar</button><button class="btn btn-primary btn-sm" type="submit">Confirmar voto</button></div></form>`;
+  document.body.append(dlg);const f=dlg.querySelector('form');
+  if(descuento){const precio=Number(window.HTC?.Precios?.get(item.codigo)?.precio||item.precioVenta||0), costo=Number(item.costoUnit||0), qty=Number(item.cantidad||0);const calc=()=>{const pct=f.elements.modo.value==='pct',v=Number(f.elements.valor.value);f.elements.valor.max=pct?100:999999999999;f.elements.valor.step=pct?'0.01':'1';const nuevo=pct?Math.round(precio*(1-v/100)):v;dlg.querySelector('[data-calculo]').textContent=precio>0||!pct?'Precio final: $'+nuevo.toLocaleString('es-CO')+' · Resultado bruto lote: $'+((nuevo-costo)*qty).toLocaleString('es-CO'):'Precio vigente pendiente; usa precio final explícito.';};f.addEventListener('input',calc);calc();}
+  dlg.querySelector('[data-cancel]').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());
+  f.onsubmit=e=>{e.preventDefault();if(listaFiltrada[indiceComite]!==item){dlg.close();return;}let motivo;if(descuento){const pct=f.elements.modo.value==='pct',v=Number(f.elements.valor.value);if(pct&&!(Number(window.HTC?.Precios?.get(item.codigo)?.precio||item.precioVenta)>0)){alert('Precio vigente pendiente');return;}motivo=pct?'Descuento: '+v+'%':'Precio final COP: '+v;}else motivo=f.elements.detalle.value.trim();if(!motivo)return;dlg.close();emitirVotoComite(decision,motivo);};dlg.showModal();
+}
+async function emitirVotoComite(decision,motivo) {
   const item = listaFiltrada[indiceComite];
   if (!item) return;
   const claveVoto = obtenerClaveVotoUsuario();
@@ -386,7 +402,7 @@ async function emitirVotoComite(decision) {
         evaluador: claveVoto,
         fila: item.fila || item.rowIndex || '',
         sucursal: item.sucursal, codigo: item.codigo, seriales: item.seriales || '',
-        decision: decision
+        decision: decision, motivo: motivo
       })
     });
     const res = await resp.json();
@@ -404,4 +420,48 @@ async function emitirVotoComite(decision) {
   renderComite();
   const idx = siguiente ? listaFiltrada.findIndex(x=>x.fila===siguiente.fila) : -1;
   if(idx>=0){indiceComite=idx;indiceFotoPasarela=0;renderFichaComite();}
+}
+function abrirDefinitiva92(){
+ const item=listaFiltrada[indiceComite];if(!item||!HTC.GoogleAuth.usuario()?.admin||votosRegistradosComite(item)!==2)return;
+ const dlg=document.createElement('dialog');dlg.style.cssText='max-width:min(94vw,520px);width:100%;border:0;border-radius:12px;padding:20px';
+ dlg.innerHTML=`<form><h5>Decisión definitiva</h5><label class="form-label">Quién tomó la decisión</label><input class="form-control mb-2" name="responsable" required maxlength="120"><label class="form-label">Acción aprobada</label><select class="form-select mb-2" name="decision">${['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].map(x=>`<option>${escapeComite(x)}</option>`).join('')}</select><label class="form-label">Instrucción definitiva</label><input class="form-control mb-2" name="motivo" required maxlength="500"><p class="small text-muted" data-ayuda></p><label class="form-label">Justificación</label><textarea class="form-control" name="justificacion" required maxlength="500"></textarea><div class="d-flex gap-2 mt-3 justify-content-end"><button type="button" class="btn btn-outline-secondary" data-cancel>Cancelar</button><button class="btn btn-success" type="submit">Confirmar</button></div></form>`;
+ document.body.append(dlg);const f=dlg.querySelector('form'),ayuda=()=>{dlg.querySelector('[data-ayuda]').textContent=f.elements.decision.value==='Descuento'?'Escribe Descuento: 20% o Precio final COP: 30000':'Indica destino, condiciones o instrucciones según la acción.';};f.elements.decision.onchange=ayuda;ayuda();dlg.querySelector('[data-cancel]').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());
+ f.onsubmit=async e=>{e.preventDefault();if(listaFiltrada[indiceComite]!==item)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{const resp=await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'decision_definitiva',fila:item.fila,sucursal:item.sucursal,codigo:item.codigo,seriales:item.seriales||'',cantidad:item.cantidad,costoUnit:item.costoUnit,base:item.consenso||'',votos:item.votos,decision:f.elements.decision.value,motivo:f.elements.motivo.value.trim(),responsable:f.elements.responsable.value.trim(),justificacion:f.elements.justificacion.value.trim()})});const r=await resp.json();if(!r.ok)throw Error(r.error||'No confirmada');item.consenso=r.consenso;dlg.close();renderComite();}catch(e){alert(e.message);b.disabled=false;}};dlg.showModal();
+}
+
+
+// Notificaciones derivadas de los lotes autorizados, sin almacenar votos adicionales.
+function definitivaRegistrada92(item){return /^APROBADO DEFINITIVO:/.test(String(item.consenso||''));}
+function pendienteDefinitiva92(item){return votosRegistradosComite(item)===2&&!definitivaRegistrada92(item);}
+function resumenNotificaciones92(items,rol){
+ const obligatorio=['ORLANDO','ANDRES'].includes(rol);
+ const sedes=[...new Set(items.map(x=>claveClasificacionComite(x.sucursal)))];
+ return {votos:obligatorio?items.filter(x=>!leerVotoDeItem(x,rol)&&!definitivaRegistrada92(x)):[],definitivas:items.filter(pendienteDefinitiva92),registradas:items.filter(definitivaRegistrada92),revisados:obligatorio?items.filter(x=>leerVotoDeItem(x,rol)).length:items.filter(x=>votosRegistradosComite(x)===2).length,sedes:sedes.filter(s=>items.filter(x=>claveClasificacionComite(x.sucursal)===s).every(x=>votosRegistradosComite(x)===2)).length};
+}
+let avisoInicial92=false;
+function actualizarNotificaciones92(inicial=false){
+ const btn=document.getElementById('btnNotificaciones92');if(!btn)return;
+ const perfil=window.HTC?.Auth?.getUsuarioActual();const visible=perfil?.tipo==='COMITE'&&HTC.GoogleAuth.approved();btn.classList.toggle('d-none',!visible);if(!visible)return;
+ const r=resumenNotificaciones92(listaComite,obtenerClaveVotoUsuario());const n=r.votos.length+r.definitivas.length;
+ btn.querySelector('span').textContent=String(n);btn.setAttribute('aria-label',`Notificaciones del comité: ${n} pendientes`);
+ if(inicial&&!avisoInicial92){avisoInicial92=true;if(n)abrirNotificaciones92();}
+}
+function abrirNotificaciones92(){
+ if(window.HTC?.Auth?.getUsuarioActual()?.tipo!=='COMITE'||!HTC.GoogleAuth.approved())return;
+ const dlg=document.getElementById('notificaciones92');if(!dlg)return;
+ const r=resumenNotificaciones92(listaComite,obtenerClaveVotoUsuario());const admin=HTC.GoogleAuth.usuario()?.admin;
+ const cuerpo=dlg.querySelector('[data-noticias]');cuerpo.replaceChildren();
+ const resumen=document.createElement('p');resumen.className='small text-muted';resumen.textContent=`${r.revisados} lotes revisados · ${r.sedes} sucursales con votación completa`;cuerpo.append(resumen);
+ for(const [titulo,items,filtro] of [['Decisiones definitivas pendientes',r.definitivas,'DEFINITIVAS_PENDIENTES'],['Mis votos pendientes',r.votos,'PENDIENTES_MI_VOTO'],['Decisiones definitivas registradas',r.registradas,'DEFINITIVAS_REGISTRADAS']]){
+  const h=document.createElement('h6');h.className='mt-3';h.textContent=`${titulo} (${items.length})`;cuerpo.append(h);
+  if(!items.length)continue;
+  if(filtro==='DEFINITIVAS_PENDIENTES'&&!admin){const nota=document.createElement('p');nota.className='small text-muted';nota.textContent='Requiere registro por un administrador autorizado.';cuerpo.append(nota);}
+  for(const item of items){const b=document.createElement('button');b.type='button';b.className='btn btn-outline-secondary btn-sm text-start w-100 mb-1';b.textContent=`${item.sucursal} · ${item.codigo} · ${item.descripcion||''}`;b.onclick=()=>irNotificacion92(item,filtro);cuerpo.append(b);}
+ }
+ if(!dlg.open)dlg.showModal();
+}
+async function irNotificacion92(item,filtro){
+ document.getElementById('notificaciones92')?.close();await cambiarVistaPestana('comite');
+ document.getElementById('selEstadoComite').value=filtro;document.getElementById('txtBuscarComite').value='';poblarSucursales();document.getElementById('selSucursalComite').value='TODAS';document.getElementById('selFamiliaComite').value='';poblarClasificacionComite();document.getElementById('selCategoriaComite').value='';aplicarFiltrosComite(true);
+ const idx=listaFiltrada.findIndex(x=>x.fila===item.fila&&x.codigo===item.codigo&&x.sucursal===item.sucursal);if(idx>=0){indiceComite=idx;indiceFotoPasarela=0;renderFichaComite();}else alert('El lote ya no está pendiente o cambió. Refresca los datos.');
 }

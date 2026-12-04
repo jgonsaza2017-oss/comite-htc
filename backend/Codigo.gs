@@ -50,7 +50,8 @@ function hteAuthorized_(ss,u,d) {
   if(['precios_leer','precios_historial'].includes(accion))return;
   if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
-  if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja'].includes(d.decision))throw Error('Voto no autorizado');return;}
+  if(accion==='decision_definitiva'){if(!admin)throw Error('Solo administrador autorizado');return;}
+  if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
   if(!aud)throw Error('Acción no autorizada');
   if(accion==='configurar_dias_vivo'){sede(d.sucursal);if(!admin)throw Error('Configuración no autorizada');validarDias92_(d.minDias);return;}
   if(accion==='completar_foto_vivo'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto))||! /^[a-zA-Z0-9_-]{1,80}$/.test(String(d.codigo||'')))throw Error('Foto inválida');return;}
@@ -80,6 +81,8 @@ function doPost(e) {
     if(d.accion==='precios_leer')return responderJSON_(preciosLeer92_(ss));
     if(d.accion==='precios_historial')return responderJSON_({ok:true,versions:preciosHistorial92_(ss)});
     if(d.accion==='precios_publicar')return responderJSON_(preciosPublicar92_(ss,d,u.email));
+    if(d.accion==='decision_definitiva')return responderJSON_(registrarDefinitiva92_(ss,d,u.email));
+    if(d.accion==='votar')return responderJSON_(registrarVotoComite_(ss,d,u.email));
     if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}});
     if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
@@ -494,10 +497,16 @@ function consensoComite92_(votos) {
   const obligatorios=['ORLANDO','ANDRES'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
   if(obligatorios.length<2)return 'En votación ('+obligatorios.length+'/2)';
   const todos=['ORLANDO','ANDRES','OSMEL','ANGELICA'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
-  return new Set(todos).size===1?'APROBADO: '+obligatorios[0]:'REVISAR DIFERENCIAS';
+  return new Set(todos).size===1?(obligatorios[0].includes(' — ')?'REVISAR APROBACIÓN DEFINITIVA':'APROBADO: '+obligatorios[0]):'REVISAR DIFERENCIAS';
 }
 
-function registrarVotoComite_(ss, data) {
+function detalleVoto92_(data) {
+  const d=String(data.decision||''); const m=String(data.motivo||'').trim();
+  if(!['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d)||!m||m.length>500||/[\x00-\x1f]/.test(m))throw Error('Instrucción requerida o inválida');
+  if(d==='Descuento' && !/^(Descuento: (100(?:\.0{1,2})?|[0-9]{1,2}(?:\.[0-9]{1,2})?)%|Precio final COP: [0-9]{1,12})$/.test(m))throw Error('Descuento inválido');
+  return d+' — '+m;
+}
+function registrarVotoComite_(ss, data, actor) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -508,13 +517,22 @@ function registrarVotoComite_(ss, data) {
     if (!['OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(data.evaluador) || !col || !Number.isInteger(fila) || fila < 2 || fila > sh.getLastRow() || !String(data.decision||'').trim()) return { ok: false, error: 'Fila, evaluador o decisión inválidos' };
 
     if (String(sh.getRange(fila,mapa.SUCURSAL).getValue()).trim()!==String(data.sucursal||'').trim() || String(sh.getRange(fila,mapa.CODIGO).getValue()).trim()!==String(data.codigo||'').trim() || String(sh.getRange(fila,mapa.SERIALES).getValue()||'').trim()!==String(data.seriales||'').trim()) return {ok:false,error:'El lote cambió. Refresca antes de votar.'};
-    const textoVoto = data.motivo ? `${data.decision} (${data.motivo})` : data.decision;
+    if(/^APROBADO DEFINITIVO:/.test(String(sh.getRange(fila,mapa.CONSENSO).getValue())))return {ok:false,error:"Decisión definitiva registrada; requiere revisión administrativa."};
+    let textoVoto;try{textoVoto=detalleVoto92_(data);}catch(e){return {ok:false,error:e.message};}
+    if(!actor)return {ok:false,error:'Actor autenticado requerido'};
+    let log=ss.getSheetByName('HISTORIAL_VOTOS_AUTH');
+    if(!log){log=ss.insertSheet('HISTORIAL_VOTOS_AUTH');log.appendRow(['Fecha','Actor','Rol','Sucursal','PLU','Seriales','Voto anterior','Propuesta','Estado']);}
+    const anterior=String(sh.getRange(fila,col).getValue()||'');
+    const safe=v=>String(v||'').replace(/^[=+@-]/,"'$&");
+    log.appendRow([new Date(),safe(actor),data.evaluador,safe(data.sucursal),safe(data.codigo),safe(data.seriales),safe(anterior),safe(textoVoto),'SOLICITUD']);
+    const logRow=log.getLastRow();
     sh.getRange(fila, col).setValue(textoVoto);
 
     const votos = Object.fromEntries(['OSMEL','ANGELICA','ORLANDO','ANDRES'].map(k=>[k,String(sh.getRange(fila,mapa[k]).getValue()||'').trim()]));
     const consenso = consensoComite92_(votos);
     sh.getRange(fila, mapa['CONSENSO']).setValue(consenso);
 
+    log.getRange(logRow,9).setValue('REGISTRADO');
     return { ok: true, consenso: consenso, votos: votos };
   } finally {
     lock.releaseLock();
@@ -1108,5 +1126,30 @@ function preciosPublicar92_(ss,d,actor){
     sh.getRange(1,1,1,3).setValues([['PLU','Precio venta','IVA']]);sh.getRange(2,1,rows.length,1).setNumberFormat('@');sh.getRange(2,1,rows.length,3).setValues(rows);SpreadsheetApp.flush();
     const fecha=Utilities.formatDate(new Date(),'America/Bogota','yyyy-MM-dd HH:mm:ss');
     history.appendRow([id,fecha,rows.length,actor,name]);SpreadsheetApp.flush();return {ok:true,version:{id,fecha,count:rows.length}};
+  }finally{lock.releaseLock();}
+}
+
+// Aprobación explícita, separada de los votos individuales.
+function textoDefinitiva92_(d,actor){
+  const responsable=String(d.responsable||'').trim(), justificacion=String(d.justificacion||'').trim();
+  if(!actor||!responsable||responsable.length>120||!justificacion||justificacion.length>500||/[\x00-\x1f]/.test(responsable+justificacion))throw Error('Responsable y justificación requeridos');
+  return 'APROBADO DEFINITIVO: '+detalleVoto92_(d)+' | Decidió: '+responsable+' | Registró: '+actor+' | Fecha: '+Utilities.formatDate(new Date(),'America/Bogota','yyyy-MM-dd HH:mm:ss')+' | Justificación: '+justificacion;
+}
+function registrarDefinitiva92_(ss,d,actor){
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=obtenerHojaComite_(ss),m=asegurarColumnasComite_(sh),f=Number(d.fila);
+    if(!Number.isInteger(f)||f<2||f>sh.getLastRow())return {ok:false,error:'Lote inválido'};
+    const get=k=>String(sh.getRange(f,m[k]).getValue()??'').trim();
+    if(['SUCURSAL','CODIGO','SERIALES','CANTIDAD','COSTOUNIT'].some(k=>get(k)!==String(d[{SUCURSAL:'sucursal',CODIGO:'codigo',SERIALES:'seriales',CANTIDAD:'cantidad',COSTOUNIT:'costoUnit'}[k]]??'').trim()))return {ok:false,error:'Lote cambió; refresca'};
+    if(!get('ORLANDO')||!get('ANDRES'))return {ok:false,error:'Faltan votos obligatorios'};
+    if(get('CONSENSO')!==String(d.base||'').trim())return {ok:false,error:'La decisión cambió; refresca'};
+    if(['ORLANDO','ANDRES','OSMEL','ANGELICA'].some(k=>get(k)!==String(d.votos?.[k]||'').trim()))return {ok:false,error:'Los votos cambiaron; refresca'};
+    let texto;try{texto=textoDefinitiva92_(d,actor);}catch(e){return {ok:false,error:e.message};}
+    let log=ss.getSheetByName('HISTORIAL_DEFINITIVAS_AUTH');if(!log){log=ss.insertSheet('HISTORIAL_DEFINITIVAS_AUTH');log.appendRow(['Fecha','Actor','Sucursal','PLU','Seriales','Anterior','Definitiva','Estado']);}
+    const safe=v=>String(v||'').replace(/^[=+@-]/,"'$&");
+    log.appendRow([new Date(),safe(actor),safe(d.sucursal),safe(d.codigo),safe(d.seriales),safe(get('CONSENSO')),safe(texto),'SOLICITUD']);const r=log.getLastRow();
+    sh.getRange(f,m.CONSENSO).setValue(texto);SpreadsheetApp.flush();log.getRange(r,8).setValue('REGISTRADO');
+    return {ok:true,consenso:texto};
   }finally{lock.releaseLock();}
 }

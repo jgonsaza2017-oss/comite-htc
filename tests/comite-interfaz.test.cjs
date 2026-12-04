@@ -14,3 +14,15 @@ test('comité: filtros combinados, categorías dependientes, votos existentes y 
  els.selEstadoComite.value='COMPLETOS_2_2';run('poblarSucursales()');els.selSucursalComite.value='B';run('cambiarClasificacionComite()');assert.equal(els.selFamiliaComite.value,'');assert.equal(run('listaFiltrada.length'),1);assert.equal(run('votosRegistradosComite(listaFiltrada[0])'),2);
  assert.equal(run('escapeComite("<script>")'),'&lt;script&gt;');
 });
+
+test('notificaciones: votos personales, decisiones pendientes y acceso a sedes con votos completos',()=>{
+ const {els,run}=fixture();
+ assert.equal(run("resumenNotificaciones92(listaComite,'ANDRES').votos.length"),1);
+ assert.equal(run("resumenNotificaciones92(listaComite,'ORLANDO').votos.length"),1);
+ assert.equal(run("resumenNotificaciones92(listaComite,'SUPERVISION').votos.length"),0);
+ assert.equal(run("resumenNotificaciones92(listaComite,'ANDRES').definitivas.length"),1);
+ els.selEstadoComite.value='DEFINITIVAS_PENDIENTES';run('poblarSucursales(); aplicarFiltrosComite(true)');assert.equal(run('listaFiltrada[0].codigo'),'3');
+ run("listaComite[2].consenso='APROBADO DEFINITIVO: Baja'; aplicarFiltrosComite(true)");assert.equal(run('listaFiltrada.length'),0);
+ assert.equal(run("resumenNotificaciones92(listaComite,'ANDRES').definitivas.length"),0);
+ els.selEstadoComite.value='DEFINITIVAS_REGISTRADAS';run('poblarSucursales(); aplicarFiltrosComite(true)');assert.equal(run('listaFiltrada[0].codigo'),'3');
+});

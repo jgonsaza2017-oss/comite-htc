@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92p5';
+const APP_VER = '92p6c';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
@@ -148,6 +148,8 @@ async function mostrarAppPrincipal() {
 
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
   const tipoPerfil = perfil?.tipo || 'COMITE';
+  document.getElementById('btnNotificaciones92')?.classList.add('d-none');
+  if(typeof avisoInicial92!=='undefined') avisoInicial92=false;
 
   let etiquetaRol = NOMBRES_EVAL[usuarioActivo] || usuarioActivo;
   if (perfil) {
@@ -296,6 +298,7 @@ async function cargarDatos() {
       if (typeof fusionarProgresoEnVivo === 'function' && data.sesionVivo) fusionarProgresoEnVivo(data.sesionVivo);
     }
     if (typeof renderComite === 'function') renderComite();
+    if (typeof actualizarNotificaciones92 === 'function') actualizarNotificaciones92(true);
     if (typeof renderTablaFotos === 'function') renderTablaFotos();
     if (vistaActual === 'panel' && typeof renderDashboard === 'function') renderDashboard();
     if (window.HTC?.Storage) HTC.Storage.actualizarIndicadorRed();
