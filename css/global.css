@@ -534,3 +534,7 @@ body {
 .comite-ficha .btn-decision:disabled{opacity:.5;cursor:not-allowed;}
 @media(max-width:991px){.comite-filtros-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.comite-ficha-grid{grid-template-columns:minmax(0,1fr);gap:12px;}}
 @media(max-width:576px){.comite-filtros-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}.comite-ficha{padding:10px!important;}.comite-ficha .pasarela-img{height:clamp(180px,32vh,280px);}.comite-ficha .btn-decision{min-height:44px;}.comite-ficha .ficha-top-meta>div{flex-wrap:wrap;}.comite-ficha .comite-montos strong{font-size:1rem;}.comite-filtros{max-height:45vh;overflow:auto;}.comite-filtros-grid select,.comite-filtros-grid input{min-height:38px;}}
+
+#accesosLaterales92:has(> button.d-none + button.d-none + #alertaRecuperacionLocal:empty), #accesosLaterales92:has(> button.d-none + button.d-none + #alertaRecuperacionLocal.d-none) { display:none; }
+#accesosLaterales92 .alert { color:#164e63; gap:.5rem; }
+@media(max-width:767.98px){#accesosLaterales92{margin-top:1rem!important;} .welcome-hero-desktop{padding:1.25rem!important;}}

@@ -169,10 +169,10 @@ HTC.Auth = (() => {
       contenedor.innerHTML = '';
       return;
     }
-    contenedor.innerHTML = activas.map(s => `
+    contenedor.innerHTML = '<div class="fw-bold small mb-2">Inventarios guardados</div>' + activas.map(s => `
       <div class="alert alert-info d-flex justify-content-between align-items-center py-2 px-3 mb-2 shadow-sm rounded-4">
         <div class="small">
-          <strong>♻️ Conteo Bogotá guardado:</strong> ${s.sucursal}
+          <strong>♻️ ${s.sucursal}</strong><br>
           <span class="badge bg-dark ms-1">${s.totalItems} refs</span>
         </div>
         <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="HTC.Auth.retomarConteoLocal('${s.sucursal}')">

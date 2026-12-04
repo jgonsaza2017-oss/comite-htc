@@ -14,11 +14,12 @@ function hteTestSS_() {
   return ss;
 }
 function hteIdentity_(token) {
-  if (typeof token !== 'string' || token.length < 100 || token.length > 10000) throw Error('Credencial requerida');
+  if (typeof token !== 'string' || token.length < 100 || token.length > 10000) throw Error('AUTH_CREDENTIAL');
   const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(token), {muteHttpExceptions:true,followRedirects:false});
-  if (r.getResponseCode() !== 200) throw Error('Credencial rechazada');
+  if ([400,401].includes(r.getResponseCode())) throw Error('AUTH_CREDENTIAL');
+  if (r.getResponseCode() !== 200) throw Error('Verificador no disponible');
   const c = JSON.parse(r.getContentText());
-  if (c.aud !== HTE_OAUTH_CLIENT_ID || !['accounts.google.com','https://accounts.google.com'].includes(c.iss) || !(Number(c.exp)>Date.now()/1000) || String(c.email_verified)!=='true' || !/^\d{1,40}$/.test(String(c.sub||'')) || !c.email || (c.azp && c.azp !== HTE_OAUTH_CLIENT_ID)) throw Error('Identidad no válida');
+  if (c.aud !== HTE_OAUTH_CLIENT_ID || !['accounts.google.com','https://accounts.google.com'].includes(c.iss) || !(Number(c.exp)>Date.now()/1000) || String(c.email_verified)!=='true' || !/^\d{1,40}$/.test(String(c.sub||'')) || !c.email || (c.azp && c.azp !== HTE_OAUTH_CLIENT_ID)) throw Error('AUTH_CREDENTIAL');
   return {sub:String(c.sub),email:String(c.email).toLowerCase()};
 }
 function hteUser_(ss,identity,create) {
@@ -77,7 +78,7 @@ function doPost(e) {
     const d=JSON.parse(e.postData.contents);
     const identity=hteIdentity_(d.idToken);delete d.idToken;
     const u=hteUser_(ss,identity,d.accion==='auth_info');
-    if(d.accion==='auth_info')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
+    if(d.accion==='auth_info'||d.accion==='auth_renew')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
     if(d.accion==='usuarios_listar')return responderJSON_({ok:true,usuarios:usuariosListar92_(ss)});
@@ -92,7 +93,7 @@ function doPost(e) {
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
     }
     return ejecutarOperacionAuth_({postData:{contents:JSON.stringify(d)}});
-  }catch(err){return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
+  }catch(err){if(err.message==='AUTH_CREDENTIAL')return responderJSON_({ok:false,version:92,code:'AUTH_CREDENTIAL',error:'Renovación de credencial requerida.'});return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
 }
 // Sin carpeta alternativa: las fotos de prueba nunca usan producción.
 const NOMBRE_HOJA_COMITE = 'Comite_Decisiones';

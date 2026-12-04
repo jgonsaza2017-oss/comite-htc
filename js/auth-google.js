@@ -2,7 +2,12 @@
 window.HTC=window.HTC||{};
 HTC.GoogleAuth=(()=>{
   const CLIENT_ID='162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.googleusercontent.com';
-  let token=null,user=null;
+  let token=null,user=null,expires=0,renewing=false,prompted=false,epoch=0;
+  function expiry(t){try{return Number(JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).exp)*1000||0;}catch(e){return 0;}}
+  function renewalNotice(message){for(const id of ["renovacionInicio","renovacionApp"]){el(id)?.classList.remove("d-none");}for(const id of ["textoRenovacionInicio","textoRenovacionApp"]){if(el(id))el(id).textContent=message;}}
+  function clearRenewal(){prompted=false;for(const id of ["renovacionInicio","renovacionApp"])el(id)?.classList.add("d-none");}
+  function tick(){if(!approved()||!expires||Date.now()<expires-120000)return;renewalNotice("Renueva tu sesión con la misma cuenta de Google. El conteo local se conserva.");if(!prompted&&navigator.onLine){prompted=true;try{window.google?.accounts?.id?.prompt();}catch(e){}}}
+  function rawRequest(body,credential){return fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify({...body,idToken:credential}),credentials:"omit",redirect:"follow",cache:"no-store",referrerPolicy:"no-referrer"});}
   const el=id=>document.getElementById(id);
   const status=t=>{if(el('estadoGoogleAuth'))el('estadoGoogleAuth').textContent=t;};
   const approved=()=>!!(user?.status==='APROBADO'&&['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA'].includes(user.role));
@@ -27,7 +32,7 @@ HTC.GoogleAuth=(()=>{
 
   }
   function revocar(code){
-    token=null;user=null;
+    token=null;user=null;epoch++;
     el('appPrincipal')?.classList.add('d-none');
     el('pantallaIdentificacion')?.classList.remove('d-none');
     mostrar();
@@ -37,20 +42,44 @@ HTC.GoogleAuth=(()=>{
   async function request(body){
     if(!token)throw Error('Inicia sesión con Google');
     if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(API_URL))throw Error('Configura la URL AUTH de prueba');
-    const requestToken=token;
-    const response=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...body,idToken:token}),credentials:'omit',redirect:'follow',cache:'no-store',referrerPolicy:'no-referrer'});
+    if(expires&&Date.now()>=expires){renewalNotice('Sesión vencida. Renueva con la misma cuenta; no se enviarán operaciones hasta confirmar.');throw Error('Renovación de sesión requerida');}
+    const requestToken=token, requestEpoch=epoch;
+    const response=await rawRequest(body,requestToken);
     if(!response.ok)throw Error('HTTP '+response.status);
     const result=await response.clone().json();
-    if(token!==requestToken)throw Error('Sesion finalizada');
+    if(epoch!==requestEpoch)throw Error('Sesion finalizada');
     if(result.code==='AUTH_BLOCKED'||result.code==='AUTH_PENDING'){
       revocar(result.code);throw Error(result.error||'Acceso revocado');
+    }
+    if(result.code==='AUTH_CREDENTIAL'){
+      if(token===requestToken){expires=Date.now();renewalNotice('Google requiere renovar tu sesión. Usa la misma cuenta.');}
+      throw Error('Renovación de sesión requerida');
     }
     return response;
   }
   async function recibirCredencial(r){
     if(!r?.credential)return status('No se recibió credencial.');
-    if(user)return status('Cierra sesión antes de cambiar de cuenta.');
-    token=r.credential;status('Verificando cuenta en servidor…');
+    if(renewing)return;
+    if(user){
+      if(!approved())return status('Cierra sesión antes de cambiar de cuenta.');
+      const previous=user, currentEpoch=epoch;renewing=true;
+      try{
+        const response=await rawRequest({accion:'auth_renew'},r.credential);
+        if(!response.ok)throw Error('HTTP '+response.status);
+        const data=await response.json();
+        if(epoch!==currentEpoch||user!==previous)return;
+        if(!data.ok||!data.user)throw Error('No se confirmó la cuenta');
+        if(String(data.user.sub)!==String(previous.sub)||!previous.sub){renewalNotice('Selecciona la misma cuenta de Google. No se cambió tu inventario.');return;}
+        if(data.user.status!=='APROBADO'){revocar(data.user.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING');return;}
+        if(data.user.role!==previous.role||data.user.admin!==previous.admin){renewalNotice('El perfil cambió. Guarda tu trabajo y vuelve a iniciar sesión.');return;}
+        token=r.credential;expires=expiry(token);user=data.user;clearRenewal();mostrar();
+        status(user.email+' · '+(user.admin?'AUDITOR_1 · Superadministrador':user.role));
+        if(window.HTC?.Storage)HTC.Storage.procesarCola();
+      }catch(e){renewalNotice('No se pudo renovar. Tu sesión local se conserva; vuelve a intentar.');}
+      finally{renewing=false;}
+      return;
+    }
+    token=r.credential;expires=expiry(token);status('Verificando cuenta en servidor…');
     try{
       const data=await (await request({accion:'auth_info'})).json();
       if(!data.ok||!data.user)throw Error(data.error||'Sin confirmación');
@@ -68,7 +97,9 @@ HTC.GoogleAuth=(()=>{
     try{const notice=sessionStorage.getItem('hte_auth92_notice');sessionStorage.removeItem('hte_auth92_notice');if(notice)status(notice==='AUTH_BLOCKED'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.');}catch(e){}
     if(!window.google?.accounts?.id)return status('No se cargó Google. Recarga.');
     google.accounts.id.initialize({client_id:CLIENT_ID,callback:recibirCredencial,auto_select:false,ux_mode:'popup'});
-    google.accounts.id.renderButton(el('googleLoginButton'),{theme:'outline',size:'large',text:'continue_with',locale:'es'});
+    for(const id of ['googleLoginButton','googleRenewInicio','googleRenewApp'])if(el(id))google.accounts.id.renderButton(el(id),{theme:'outline',size:'large',text:'continue_with',locale:'es'});
+    if(typeof setInterval==='function')setInterval(tick,30000);
+    window.addEventListener('online',tick);
   }
   async function cerrarSesion(){if(approved()&&window.HTC?.Storage){try{if((await HTC.Storage.pendientes()).length&&!confirm('Hay envíos pendientes en este dispositivo. Se conservarán localmente. ¿Salir?'))return;}catch(e){if(!confirm('No se pudo verificar el respaldo local. ¿Salir?'))return;}}token=null;user=null;window.google?.accounts?.id?.disableAutoSelect();location.reload();}
   return {inicializar,request,approved,canUse,puedeDefinitiva:()=>approved()&&(user.admin===true||(user.role==='CONSULTA'&&user.definitiva===true)),usuario:()=>user?{...user}:null,cerrarSesion};
