@@ -1137,8 +1137,11 @@ function construirBarraFiltrosDOM(todosFaltantes) {
   wrap.className = 'row g-1 mb-2';
   const famMap = new Map(), catMap = new Map();
   todosFaltantes.forEach(i => { const f = normCat(i.familia, 'SIN DATO'); famMap.set(f, (famMap.get(f) || 0) + (i.cantTeorica - i.cantFisica)); });
+  if (filtroFamiliaPistoleo && !famMap.has(filtroFamiliaPistoleo)) { filtroFamiliaPistoleo = null; filtroCategoriaPistoleo = null; }
   todosFaltantes.filter(i => !filtroFamiliaPistoleo || normCat(i.familia, 'SIN DATO') === filtroFamiliaPistoleo)
     .forEach(i => { const c = normCat(i.categoria, 'SIN DATO'); catMap.set(c, (catMap.get(c) || 0) + (i.cantTeorica - i.cantFisica)); });
+
+  if (filtroCategoriaPistoleo && !catMap.has(filtroCategoriaPistoleo)) filtroCategoriaPistoleo = null;
 
   const crearSelect = (colClass, titulo, mapa, valActual, onChangeFn) => {
     const col = document.createElement('div'); col.className = colClass;
@@ -1186,10 +1189,10 @@ function mostrarSublistaPistoleo(tipo) {
 
   if (tipo === 'FALTANTES') {
     const todosFaltantes = sesionPistoleo.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica);
-    const faltantes = filtrarPorSemaforo(todosFaltantes);
     cont.innerHTML = '';
     cont.appendChild(construirBarraFiltrosDOM(todosFaltantes));
-    if (!faltantes.length) { cont.innerHTML += '<div class="text-success small fw-bold text-center py-3">🎉 ¡Cero faltantes!</div>'; return; }
+    const faltantes = filtrarPorSemaforo(todosFaltantes);
+    if (!faltantes.length) { cont.innerHTML += todosFaltantes.length ? '<div class="text-muted small fw-bold text-center py-3">Sin faltantes en el filtro seleccionado. Pulsa Todo para consultar los demás.</div>' : '<div class="text-success small fw-bold text-center py-3">🎉 ¡Cero faltantes en el alcance actual!</div>'; return; }
 
     const abrirDirecto = Boolean(filtroFamiliaPistoleo || filtroCategoriaPistoleo) && faltantes.length <= 25;
     const wrap = document.createElement('div');
@@ -1375,145 +1378,9 @@ function dividirLotesComitePorSerialBaja(it) {
 }
 
 function exportarActaPistoleoExcelXLSX() {
-  if (!sesionPistoleo) return alert('No hay una auditoría activa para exportar.');
-  if (typeof XLSX === 'undefined') return alert('Librería XLSX no disponible.');
-
-  const suc = normSuc(sesionPistoleo.sucursal);
-  const fecha = new Date().toISOString().slice(0, 10);
-  const itemsActivos = sesionPistoleo.items.filter(cumpleFiltroModoPistoleo);
-
-  let totTeo = 0, totFis = 0, costoReal = 0, costoFalt = 0, ventaFalt = 0, costoBajas = 0, ventaBajas = 0;
-
-  const hojaInventarioReal = itemsActivos.map(it => {
-    const teo = Number(it.cantTeorica || 0);
-    const fis = Number(it.cantFisica || 0);
-    const diff = fis - teo;
-    const costoU = Number(it.costoUnit || 0);
-    const ventaU = Number(it.precioVenta || 0);
-    const aud1 = Number(it.fisicoPorAuditor?.['AUDITOR 1'] || 0);
-    const aud2 = Number(it.fisicoPorAuditor?.['AUDITOR 2'] || 0);
-
-    totTeo += teo;
-    totFis += fis;
-    costoReal += fis * costoU;
-    if (diff < 0) {
-      costoFalt += Math.abs(diff) * costoU;
-      ventaFalt += Math.abs(diff) * ventaU;
-    }
-
-    return {
-      PLU: it.codigo,
-      Descripcion: it.descripcion,
-      Familia: it.familia || '',
-      Categoria: it.categoria || '',
-      Teorico_LIKE: teo,
-      Auditor_1_Johan: aud1,
-      Auditor_2_Oscar: aud2,
-      Total_Fisico: fis,
-      Diferencia: diff,
-      Dias_Inv: Number(it.dias || 0),
-      Costo_Unit: costoU,
-      Costo_Total_Real: fis * costoU,
-      Precio_Venta_Unit: ventaU,
-      Precio_Venta_Total_Real: fis * ventaU,
-      Estado: it.estado || 'Bueno / funcional',
-      Observacion: it.observacion || ''
-    };
-  });
-
-  const hojaDiferencias = [];
-  itemsActivos.forEach(it => {
-    const diff = Number(it.cantTeorica || 0) - Number(it.cantFisica || 0);
-    if (diff > 0) {
-      const serPend = (it.serialesTeoricos || []).filter(s => !(it.serialesEscaneados || []).includes(s)).join(', ');
-      const costoU = Number(it.costoUnit || 0);
-      const ventaU = Number(it.precioVenta || 0);
-      hojaDiferencias.push({
-        Tipo: 'FALTANTE COBRO',
-        PLU: it.codigo,
-        Descripcion: it.descripcion,
-        Seriales_Pendientes: serPend,
-        Teorico_LIKE: it.cantTeorica,
-        Total_Fisico: it.cantFisica,
-        Diferencia: -diff,
-        Costo_Unit: costoU,
-        Costo_Total: calcularCostoFaltanteItem(it),
-        Precio_Venta_Unit: ventaU,
-        Precio_Venta_Total: diff * ventaU
-      });
-    }
-  });
-  (sesionPistoleo.sobrantes || []).forEach(s => {
-    hojaDiferencias.push({
-      Tipo: 'SOBRANTE TIENDA',
-      PLU: s.codigo,
-      Descripcion: s.descripcion,
-      Seriales_Pendientes: s.serial || '',
-      Teorico_LIKE: 0,
-      Total_Fisico: s.sobrante,
-      Diferencia: s.sobrante,
-      Costo_Unit: Number(s.costoUnit || 0),
-      Costo_Total: Number(s.valorSobrante || 0),
-      Precio_Venta_Unit: 0,
-      Precio_Venta_Total: 0
-    });
-  });
-
-  const hojaBajasNovedades = [];
-  itemsActivos
-    .filter(it => it.cantFisica > 0 && (it.dias >= MIN_DIAS_COMITE || calcularUnidadesBajaItem(it) > 0))
-    .forEach(it => {
-      dividirLotesComitePorSerialBaja(it).forEach(l => {
-        const ventaU = Number(l.precioVenta || it.precioVenta || 0);
-        const ventaTot = Number(l.cantidad || 0) * ventaU;
-        if (String(l.estado).toUpperCase() === 'BAJA') {
-          costoBajas += Number(l.costoTotal || 0);
-          ventaBajas += ventaTot;
-        }
-        hojaBajasNovedades.push({
-          Tipo_Novedad: String(l.estado).toUpperCase() === 'BAJA' ? 'BAJA FISICA' : `OBSOLESCENCIA >=${MIN_DIAS_COMITE}D`,
-          PLU: l.codigo,
-          Descripcion: l.descripcion,
-          Cantidad: l.cantidad,
-          Seriales: l.seriales,
-          Dias_Inv: l.dias,
-          Costo_Unit: l.costoUnit,
-          Costo_Total: l.costoTotal,
-          Precio_Venta_Unit: ventaU,
-          Precio_Venta_Total: ventaTot,
-          Estado: l.estado,
-          Observacion: l.observacion,
-          Foto_1: l.foto1 ? 'SI' : 'NO',
-          Foto_2: l.foto2 ? 'SI' : 'NO'
-        });
-      });
-    });
-
-  const hojaResumen = [
-    { Indicador: 'Sucursal Auditada', Valor: suc },
-    { Indicador: 'Razón Social', Valor: sesionPistoleo.razonSocial || 'HTC' },
-    { Indicador: 'Fecha de Cierre', Valor: fecha },
-    { Indicador: 'Criterio de antigüedad (días)', Valor: MIN_DIAS_COMITE },
-    { Indicador: 'Unidades Teóricas (LIKE)', Valor: totTeo },
-    { Indicador: 'Unidades Físicas Contadas', Valor: totFis },
-    { Indicador: 'Cruces Realizados en Tienda', Valor: (sesionPistoleo.cruces || []).length },
-    { Indicador: 'Costo Total Inventario Real', Valor: costoReal },
-    { Indicador: 'Costo Total Faltantes', Valor: costoFalt },
-    { Indicador: 'Precio Venta Total Faltantes', Valor: ventaFalt },
-    { Indicador: 'Costo Total Bajas', Valor: costoBajas },
-    { Indicador: 'Precio Venta Total Bajas', Valor: ventaBajas }
-  ];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaResumen), '1_Resumen_Ejecutivo');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaInventarioReal), '2_Inventario_Real');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaDiferencias), '3_Faltantes_Sobrantes');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaBajasNovedades), '4_Bajas_y_Novedades');
-  if (sesionPistoleo.cruces?.length) {
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sesionPistoleo.cruces), '5_Detalle_Cruces');
-  }
-
-  XLSX.writeFile(wb, `Acta_Cierre_${suc.replace(/\s+/g, '_')}_${fecha}.xlsx`);
+  if (!sesionPistoleo) return alert('No hay una auditoria activa para exportar.');
+  try { HTC.ReporteAuditoria.descargar(sesionPistoleo, Number(MIN_DIAS_COMITE)); }
+  catch (e) { console.error(e); alert('No se pudo generar el reporte: ' + e.message); }
 }
 
 async function cerrarYEnviarAuditoriaTienda() {
