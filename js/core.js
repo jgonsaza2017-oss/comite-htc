@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92auth2';
+const APP_VER = '92p2';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
@@ -264,6 +264,9 @@ async function cargarDatos() {
     const resp = await apiFetch(API_URL + (typeof sesionPistoleo !== 'undefined' && sesionPistoleo?.sucursal ? '?sucursal='+encodeURIComponent(sesionPistoleo.sucursal) : ''));
     const data = await resp.json();
     if (!data.ok) throw Error(data.error || "Error consultando servidor");
+    if(HTC.Precios && (HTC.GoogleAuth.usuario()?.admin || !HTC.GoogleAuth.usuario()?.role?.startsWith('AUDITOR_'))) {
+      try { await HTC.Precios.refresh(); } catch (e) { HTC.Precios.clear(); console.warn('Maestro no confirmado:',e.message); }
+    }
     listaComite = (data.comite || [])
       .filter(x => Number(x.dias || 0) >= MIN_DIAS_COMITE)
       .map(x => {

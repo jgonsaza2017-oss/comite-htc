@@ -47,6 +47,8 @@ function hteAuthorized_(ss,u,d) {
   const carril=admin && ['AUDITOR 1','AUDITOR 2'].includes(rawLane) ? rawLane : u.role.replace('_',' ');
   const sede=(s)=>{if(!HTE_BOG.includes(String(s||'').trim().toUpperCase()))throw Error('Sede no autorizada');};
   const accion=d.accion;
+  if(['precios_leer','precios_historial'].includes(accion))return;
+  if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja'].includes(d.decision))throw Error('Voto no autorizado');return;}
   if(!aud)throw Error('Acción no autorizada');
@@ -75,6 +77,9 @@ function doPost(e) {
     const u=hteUser_(ss,identity,d.accion==='auth_info');
     if(d.accion==='auth_info')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     hteAuthorized_(ss,u,d);
+    if(d.accion==='precios_leer')return responderJSON_(preciosLeer92_(ss));
+    if(d.accion==='precios_historial')return responderJSON_({ok:true,versions:preciosHistorial92_(ss)});
+    if(d.accion==='precios_publicar')return responderJSON_(preciosPublicar92_(ss,d,u.email));
     if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}});
     if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
@@ -1053,3 +1058,32 @@ function completarFotoVivo92_(ss,d){
 // Metadatos del servidor por archivo, nunca inferidos para fotos anteriores.
 function trazabilidadFoto92_(sesion,item){return {tipo:'HTE_FOTO_V92',minDias:diasSesion92_(sesion),dias:Number(item.dias||0)};}
 function leerTrazabilidadFoto92_(raw){try{const t=JSON.parse(raw);if(t.tipo==='HTE_FOTO_V92'&&Number.isInteger(t.minDias)&&t.minDias>=1&&t.minDias<=36500&&Number.isFinite(t.dias))return {minDias:t.minDias,dias:t.dias};}catch(e){}return null;}
+
+// Maestro de precios: versiones completas, independientes del inventario.
+function preciosHistorial92_(ss){
+  const sh=ss.getSheetByName('PRECIOS_HISTORIAL_AUTH');
+  if(!sh||sh.getLastRow()<2)return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,5).getValues().map(r=>({id:String(r[0]),fecha:String(r[1]),count:Number(r[2]),actor:String(r[3]),sheet:String(r[4])})).reverse();
+}
+function preciosLeer92_(ss){
+  const version=preciosHistorial92_(ss)[0]||null;
+  if(!version)return {ok:true,version:null,rows:[]};
+  const sh=ss.getSheetByName(version.sheet);
+  if(!sh||sh.getLastRow()!==version.count+1)throw Error('Versión inconsistente');
+  const rows=sh.getRange(2,1,version.count,3).getValues().map(r=>({plu:String(r[0]),precio:Number(r[1]),iva:String(r[2])}));
+  return {ok:true,version,rows};
+}
+function preciosPublicar92_(ss,d,actor){
+  if(!Array.isArray(d.rows)||!d.rows.length||d.rows.length>15000)throw Error('Tabla inválida');
+  const seen=new Set();const rows=d.rows.map(r=>{if(typeof r.plu!=='string'||!/^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(r.plu)||seen.has(r.plu)||typeof r.precio!=='number'||!Number.isFinite(r.precio)||r.precio<=0||r.precio>1e12||!['IVA19','SINIVA','PENDIENTE'].includes(r.iva))throw Error('Registro inválido o duplicado');seen.add(r.plu);return [r.plu,r.precio,r.iva];});
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const current=preciosHistorial92_(ss)[0];if((current?.id||'')!==d.base)throw Error('La versión vigente cambió');
+    const id=Utilities.getUuid().replace(/-/g,'');const name='PRECIOS_'+id;
+    let history=ss.getSheetByName('PRECIOS_HISTORIAL_AUTH');if(!history){history=ss.insertSheet('PRECIOS_HISTORIAL_AUTH');history.appendRow(['Version','Fecha Colombia','Cantidad','Actor','Hoja']);}
+    const sh=ss.insertSheet(name);if(sh.getMaxRows()<rows.length+1)sh.insertRowsAfter(sh.getMaxRows(),rows.length+1-sh.getMaxRows());
+    sh.getRange(1,1,1,3).setValues([['PLU','Precio venta','IVA']]);sh.getRange(2,1,rows.length,1).setNumberFormat('@');sh.getRange(2,1,rows.length,3).setValues(rows);SpreadsheetApp.flush();
+    const fecha=Utilities.formatDate(new Date(),'America/Bogota','yyyy-MM-dd HH:mm:ss');
+    history.appendRow([id,fecha,rows.length,actor,name]);SpreadsheetApp.flush();return {ok:true,version:{id,fecha,count:rows.length}};
+  }finally{lock.releaseLock();}
+}

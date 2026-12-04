@@ -185,7 +185,9 @@ function renderFichaComite() {
 
   const costoUnit = limpiarNumeroLike(item.costoUnit || 0);
   const costoTotal = limpiarNumeroLike(item.costoTotal || (costoUnit * (item.cantidad || 1)));
-  const precioVenta = limpiarNumeroLike(item.precioVenta || 0);
+  const precioMaestro = window.HTC?.Precios?.get(item.codigo);
+  const precioVenta = precioMaestro?.precio || limpiarNumeroLike(item.precioVenta || 0);
+  const fuentePrecio = precioMaestro ? 'Maestro vigente' : precioVenta > 0 ? 'Registro de auditoría' : 'Sin precio confirmado';
 
   cont.innerHTML = `
     <div class="ficha-card p-3 mb-3">
@@ -213,7 +215,9 @@ function renderFichaComite() {
         <span><strong>Costo unit:</strong> $${costoUnit.toLocaleString('es-CO')}</span>
         <span class="dato-sep">|</span>
         <span><strong>Total lote:</strong> $${costoTotal.toLocaleString('es-CO')}</span>
-        ${precioVenta > 0 ? `<span class="dato-sep">|</span><span><strong>PVP:</strong> $${precioVenta.toLocaleString('es-CO')}</span>` : ''}
+        <span class="dato-sep">|</span><span><strong>Venta unit.:</strong> ${precioVenta > 0 ? '$'+precioVenta.toLocaleString('es-CO') : 'Pendiente'}</span>
+        <span><strong>Venta total:</strong> ${precioVenta > 0 ? '$'+(precioVenta*Number(item.cantidad||1)).toLocaleString('es-CO') : 'Pendiente'}</span>
+        <small class="text-muted">${fuentePrecio}</small>
       </div>
 
       <div class="pasarela-box mb-3">
