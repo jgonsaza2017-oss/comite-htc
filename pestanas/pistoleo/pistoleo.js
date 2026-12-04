@@ -292,7 +292,7 @@ function recalcularFisicoItem(item) {
   item.cantFisica = Math.min(Number(item.cantTeorica || 0), Math.max(sumaAud, (item.serialesEscaneados || []).length, Number(item.cantFisica || 0), minPorBaja));
 }
 
-function consolidarSesionesInventarioTotal(base, entrante) {
+function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
   if (!base) { if (entrante) entrante.sucursal = normSuc(entrante.sucursal); return entrante; }
   if (!entrante) { base.sucursal = normSuc(base.sucursal); return base; }
   const sucBase = normSuc(base.sucursal), sucEntrante = normSuc(entrante.sucursal);
@@ -347,7 +347,10 @@ function consolidarSesionesInventarioTotal(base, entrante) {
     }
     act.dias = Math.max(Number(act.dias || 0), Number(it.dias || 0));
     if (Number(it.costoUnit || 0) > 0 && !act.costoUnit) act.costoUnit = Number(it.costoUnit);
-    if (Number(it.precioVenta || it.precio || 0) > 0 && !act.precioVenta) act.precioVenta = Number(it.precioVenta || it.precio);
+    // Una base reimportada nunca cambia la valoración existente. La nube confirmada prevalece.
+    if (precioRemoto && it.__precioRemoto92) {
+      for(const k of ['precioVenta','precioLike','ivaMaestro','versionPrecio','fuentePrecio']) { if(Object.prototype.hasOwnProperty.call(it,k)) act[k]=it[k]; else delete act[k]; }
+    }
     if (!act.foto1 && f1) act.foto1 = f1;
     if (!act.foto2 && f2) act.foto2 = f2;
     if (yaPedida || act.foto1 || act.foto2) act.fotoSolicitadaPLU = true;
@@ -356,7 +359,8 @@ function consolidarSesionesInventarioTotal(base, entrante) {
   };
 
   (base.items || []).forEach(unir);
-  (entrante.items || []).forEach(unir);
+  (entrante.items || []).forEach(it=>unir(precioRemoto?{...it,__precioRemoto92:true}:it));
+  for(const it of mapa.values())delete it.__precioRemoto92;
 
   const itemsCons = [...mapa.values()];
   const codsOk = new Set(itemsCons.map(i => normalizarClavePistoleo(i.codigo)));
@@ -512,6 +516,14 @@ function subirYUnirMitadLike() {
       const items = Object.values(mapa);
       if (!items.length) { msg.innerText = '⚠️ No se encontraron productos válidos en ese Excel.'; return; }
 
+      let precioAviso='';
+      try {
+        await HTC.Precios.refresh();
+      } catch(e) {
+        HTC.Precios.clear();
+        precioAviso=' · Maestro no confirmado; precios LIKE o pendientes';
+      }
+      const crucePrecio=HTC.Precios.aplicarInventario(items);
       const sucursalFinal = normSuc(tiendaNombre || 'TIENDA');
       seleccionarTiendaEnDropdown(sucursalFinal);
       if (rsDetectada) HTC.Local.setItem('htc_razon_social_activa', rsDetectada);
@@ -528,7 +540,7 @@ function subirYUnirMitadLike() {
       restaurarUIPistoleo();
       if (typeof poblarSucursales === 'function') poblarSucursales();
       const und = items.reduce((a, b) => a + Number(b.cantTeorica || 0), 0);
-      msg.innerText = `✅ Base cargada (${auditorMitad}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}.`;
+      msg.innerText = `✅ Base cargada (${auditorMitad}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}. · Maestro: ${crucePrecio.matched}/${crucePrecio.total} PLU en archivo${precioAviso}`;
       enfocarPistola();
 
       try {
@@ -553,7 +565,7 @@ async function unirseASesionVivo() {
       msg.innerText = `⚠️ En la nube está cargada ${sucRem}, pero tienes seleccionada ${sucSel}. Selecciona ${sucRem} para unirte.`;
       return;
     }
-    sesionPistoleo = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucRem) ? consolidarSesionesInventarioTotal(sesionPistoleo, data.sesionVivo) : consolidarSesionesInventarioTotal(null, data.sesionVivo);
+    sesionPistoleo = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucRem) ? consolidarSesionesInventarioTotal(sesionPistoleo, data.sesionVivo, true) : consolidarSesionesInventarioTotal(null, data.sesionVivo);
     guardarSesionPistoleoLocal();
     restaurarUIPistoleo();
     if (typeof poblarSucursales === 'function') poblarSucursales();
@@ -577,10 +589,10 @@ function enviarDisparoEnVivo(payload) {
 
 function fusionarProgresoEnVivo(remoto) {
   if (!sesionPistoleo || !remoto || normSuc(remoto.sucursal) !== normSuc(sesionPistoleo.sucursal)) return;
-  const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado]), sobrantes: s.sobrantes, cruces: s.cruces });
+  const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado, i.precioVenta, i.versionPrecio, i.ivaMaestro, i.fuentePrecio, i.precioLike]), sobrantes: s.sobrantes, cruces: s.cruces });
   const antes = firma(sesionPistoleo);
   const diasAntes=MIN_DIAS_COMITE;
-  sesionPistoleo = consolidarSesionesInventarioTotal(sesionPistoleo, remoto);
+  sesionPistoleo = consolidarSesionesInventarioTotal(sesionPistoleo, remoto, true);
   aplicarCriterioSesion92_(remoto.minDias);
   if (antes !== firma(sesionPistoleo)||diasAntes!==MIN_DIAS_COMITE) {
     guardarSesionPistoleoLocal();

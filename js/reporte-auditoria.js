@@ -11,8 +11,8 @@ HTC.ReporteAuditoria = (() => {
   const price = i => n(i.precioVenta)>0 ? n(i.precioVenta) : null;
   const meta = i => [String(i.codigo??''),i.descripcion||'',i.familia||'',i.categoria||'',n(i.dias),n(i.cantTeorica),n(i.cantFisica)];
   const names=['Resumen ejecutivo','Faltantes obsolescencia','Fisico obsolescencia','Faltantes generales','Inventario fisico general','Sobrantes','Bajas','Cruces realizados'];
-  const missH=['PLU','Descripcion','Familia','Categoria','Dias','Teorico','Fisico','Faltante','Costo_Unitario','Costo_Faltante','Valor real','Serial_Faltante','Observacion','Tipo de cobro','Factor','Unidades detalle','Conciliacion','Pendiente (1/0)'];
-  const physH=['PLU','Descripcion','Familia','Categoria','Dias','Teorico','Fisico','Unidades detalle','Costo_Unitario','Costo_Fisico','Precio_Venta_Unitario','Valor_Total_Venta','Serial_Encontrado','Estado','Observacion','Conciliacion'];
+  const missH=['PLU','Descripcion','Familia','Categoria','Dias','Teorico','Fisico','Faltante','Costo_Unitario','Costo_Faltante','Valor real','Serial_Faltante','Observacion','Tipo de cobro','Factor','Unidades detalle','Conciliacion','Pendiente (1/0)','IVA maestro','Version precio','Precio venta unitario'];
+  const physH=['PLU','Descripcion','Familia','Categoria','Dias','Teorico','Fisico','Unidades detalle','Costo_Unitario','Costo_Fisico','Precio_Venta_Unitario','Valor_Total_Venta','Serial_Encontrado','Estado','Observacion','Conciliacion','IVA maestro','Version precio','Fuente precio'];
   const q = name => "'"+name.replace(/'/g,"''")+"'!";
   function build(s,dias){
     if(!s || !Array.isArray(s.items) || !Number.isFinite(dias)||dias<0) throw Error('Sesion o antiguedad invalida');
@@ -30,7 +30,7 @@ HTC.ReporteAuditoria = (() => {
         const start=sh.rows.length+1;
         const detail=ambiguous?pending.map(x=>({s:x,c:cost(i,x),qty:null})):pending.length?pending.map(x=>({s:x,c:cost(i,x),qty:1})):[{s:'SIN SERIAL',c:cost(i,''),qty:count}];
         if(!detail.length) detail.push({s:'SIN SERIAL IDENTIFICADO',c:cost(i,''),qty:null});
-        detail.forEach((x,j)=>sh.rows.push([...(j===0?meta(i):Array(7).fill(null)),j===0?count:null,val(x.c),x.qty==null?null:f(`I${sh.rows.length+1}*P${sh.rows.length+1}`),null,x.s,i.observacion||'',null,null,x.qty,ambiguous?'Serial candidato: no confirmado por conteo/cruce':'']));
+        detail.forEach((x,j)=>sh.rows.push([...(j===0?meta(i):Array(7).fill(null)),j===0?count:null,val(x.c),x.qty==null?null:f(`I${sh.rows.length+1}*P${sh.rows.length+1}`),null,x.s,i.observacion||'',null,null,x.qty,ambiguous?'Serial candidato: no confirmado por conteo/cruce':'',null,i.ivaMaestro||'PENDIENTE',i.versionPrecio||'',price(i)==null?null:val(price(i))]));
         const end=sh.rows.length, r=end+1, k=key(i.codigo), link=!isObs&&canonical.has(k)?canonical.get(k):null;
         let total=ambiguous?(sameCost?f(`H${start}*I${start}`,4):null):f(`SUM(J${start}:J${end})`,4);
         const selector=link?f(`${q(names[1])}N${link}`,2):val('Por definir',5);
@@ -46,7 +46,7 @@ HTC.ReporteAuditoria = (() => {
       for(const i of list){const fis=n(i.cantFisica), bset=new Set(uniq(i.serialesBaja)); const count=bajas?(bset.size|| (String(i.estado).toUpperCase()==='BAJA'?fis:0)):fis;if(count<=0)continue;
         const serials=bajas?[...bset]:uniq(i.serialesEscaneados);const extra=serials.length>count;const rows=serials.map(x=>({s:x,c:cost(i,x),qty:extra?null:1,state:bset.has(x)||bajas?'Baja':String(i.estado||'').toUpperCase()==='BAJA'&&bset.size?'Bueno / funcional':i.estado||'Bueno / funcional'}));
         if(serials.length<count)rows.push({s:'SIN SERIAL CONFIRMADO',c:cost(i,''),qty:count-serials.length,state:bajas?'Baja':i.estado||''});
-        const start=sh.rows.length+1;rows.forEach((x,j)=>{const r=sh.rows.length+1;sh.rows.push([...(j===0?meta(i):Array(7).fill(null)),x.qty,val(x.c),x.qty==null?null:f(`H${r}*I${r}`),price(i)==null?null:val(price(i)),x.qty==null||price(i)==null?null:f(`H${r}*K${r}`),x.s,x.state,i.observacion||'',extra?'Seriales superan cantidad fisica':x.s==='SIN SERIAL CONFIRMADO'&&uniq(i.serialesTeoricos).length?'Cantidad sin serial confirmado (posible cruce)':'']);});
+        const start=sh.rows.length+1;rows.forEach((x,j)=>{const r=sh.rows.length+1;sh.rows.push([...(j===0?meta(i):Array(7).fill(null)),x.qty,val(x.c),x.qty==null?null:f(`H${r}*I${r}`),price(i)==null?null:val(price(i)),x.qty==null||price(i)==null?null:f(`H${r}*K${r}`),x.s,x.state,i.observacion||'',extra?'Seriales superan cantidad fisica':x.s==='SIN SERIAL CONFIRMADO'&&uniq(i.serialesTeoricos).length?'Cantidad sin serial confirmado (posible cruce)':'',i.ivaMaestro||'PENDIENTE',i.versionPrecio||'',i.fuentePrecio||'HISTORICO']);});
         const end=sh.rows.length,r=end+1;sh.rows.push([val(`TOTAL ${i.codigo}`,4),null,null,null,null,null,null,val(count,5),null,extra?null:f(`SUM(J${start}:J${end})`,4),null,price(i)==null||extra?null:f(`SUM(L${start}:L${end})`,4),null,null,null,extra?'Costo pendiente de conciliacion':'']);subt.push(r);
       }
       const add=c=>subt.length?`SUMIF(A4:A${sh.rows.length},"TOTAL *",${c}4:${c}${sh.rows.length})`:'0';sh.rows.push([val('TOTAL GENERAL',4),null,null,null,null,null,null,f(add('H'),5),null,f(add('J'),4),null,f(add('L'),4)]);sh.total=sh.rows.length;

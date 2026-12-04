@@ -768,6 +768,29 @@ function completarCostos92_(existente, original) {
   return cambios;
 }
 
+function camposPrecio92_(it){
+  return {precioVenta:Number(it.precioVenta||0),precioLike:Number(it.precioLike||0),ivaMaestro:['IVA19','SINIVA'].includes(it.ivaMaestro)?it.ivaMaestro:'PENDIENTE',versionPrecio:String(it.versionPrecio||''),fuentePrecio:String(it.fuentePrecio||'HISTORICO')};
+}
+function fijarPreciosImportacion92_(ss,sesion,otra){
+  const prev=new Map((otra?.items||[]).map(i=>[String(i.codigo),i]));
+  const versions=new Map();
+  for(const i of sesion.items||[]){
+    const prior=prev.get(String(i.codigo));
+    if(prior){Object.assign(i,camposPrecio92_(prior));continue;}
+    const id=String(i.versionPrecio||'');
+    if(id&&!versions.has(id)){
+      const v=preciosHistorial92_(ss).find(x=>x.id===id);
+      if(!v)throw Error('Versión comercial no encontrada');
+      const sh=ss.getSheetByName(v.sheet);
+      if(!sh||sh.getLastRow()!==v.count+1)throw Error('Versión comercial inconsistente');
+      versions.set(id,new Map(sh.getRange(2,1,v.count,3).getValues().map(r=>[String(r[0]),{precio:Number(r[1]),iva:String(r[2])}])));
+    }
+    const r=id?versions.get(id).get(String(i.codigo)):null;
+    const like=Number((i.precioLike??(id?0:i.precioVenta))||0);
+    const p=Number.isFinite(like)&&like>0?like:0;
+    Object.assign(i,{precioVenta:r?r.precio:p,precioLike:p,ivaMaestro:r?.iva||'PENDIENTE',versionPrecio:id,fuentePrecio:r?'MAESTRO':p?'LIKE':'PENDIENTE'});
+  }
+}
 function comprimirSesionLigera_(sesion) {
   return {
     sucursal: String(sesion.sucursal || 'TIENDA').trim().toUpperCase(),
@@ -785,7 +808,7 @@ function comprimirSesionLigera_(sesion) {
       dias: Number(it.dias || 0),
       costoUnit: Number(it.costoUnit || 0),
       costosPorSerial: costosSerial92_(it),
-      precioVenta: Number(it.precioVenta || 0),
+      ...camposPrecio92_(it),
       estado: it.estado || 'Bueno / funcional',
       observacion: it.observacion || '',
       fotoRequerida: it.fotoRequerida === true,
@@ -816,7 +839,7 @@ function unificarDosMitades_(m1, m2) {
         dias: Number(it.dias || 0),
         costoUnit: Number(it.costoUnit || 0),
         costosPorSerial: costosSerial92_(it),
-        precioVenta: Number(it.precioVenta || 0),
+        ...camposPrecio92_(it),
         estado: it.estado || 'Bueno / funcional',
         observacion: it.observacion || '',
         fotoRequerida: it.fotoRequerida === true,
@@ -840,7 +863,7 @@ function unificarDosMitades_(m1, m2) {
       if (Number(it.dias || 0) > mapaItems[it.codigo].dias) mapaItems[it.codigo].dias = Number(it.dias || 0);
       if (!mapaItems[it.codigo].familia && it.familia) mapaItems[it.codigo].familia = String(it.familia).trim().toUpperCase();
       if (!mapaItems[it.codigo].categoria && it.categoria) mapaItems[it.codigo].categoria = String(it.categoria).trim().toUpperCase();
-      if (!mapaItems[it.codigo].precioVenta && it.precioVenta) mapaItems[it.codigo].precioVenta = Number(it.precioVenta);
+      // Los precios del PLU compartido ya se fijaron al abrir el primer carril.
       const f1 = convertirLinkFoto_(it.foto1 || '');
       const f2 = convertirLinkFoto_(it.foto2 || '');
       if (it.fotoRequerida) mapaItems[it.codigo].fotoRequerida = true;
@@ -889,7 +912,7 @@ function guardarSesionPistoleoVivo_(ss,sesion) {
   try {
     const sh=obtenerHojaSesionVivo_(ss), suc=String(sesion.sucursal).trim().toUpperCase(), fila=filaSesion92_(sh,suc,true), lane=carril92_(sesion.auditor), m=leerSesion92_(sh,fila);
     let cambio = false;
-    if(!m[lane]) {m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
+    if(!m[lane]) {fijarPreciosImportacion92_(ss,sesion,m[1-lane]);m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
     for (const mitad of m) {
       if (mitad && String(mitad.razonSocial || '').trim().toUpperCase() === String(sesion.razonSocial || '').trim().toUpperCase()) {
         if (completarCostos92_(mitad, sesion)) cambio=true;

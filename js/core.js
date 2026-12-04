@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92p2';
+const APP_VER = '92p3';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
