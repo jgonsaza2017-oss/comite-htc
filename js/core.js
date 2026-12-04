@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92p3';
+const APP_VER = '92p5';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
@@ -213,6 +213,7 @@ async function cambiarVistaPestana(nombre) {
   const tipo=HTC.Auth.getUsuarioActual()?.tipo;
   if(!(tipo==='AUDITOR_BOGOTA'?['fotos','pistoleo','panel']:tipo==='COMITE'?['comite','panel']:tipo==='REGIONAL'?['regional']:[]).includes(nombre))return;
   vistaActual = nombre;
+  document.getElementById('appPrincipal')?.classList.toggle('modo-comite-gerencial', nombre==='comite');
   await asegurarModuloPestana(nombre);
 
   const mapas = {
@@ -261,7 +262,7 @@ async function cargarDatos() {
     loader.classList.remove('d-none');
   }
   try {
-    const resp = await apiFetch(API_URL + (typeof sesionPistoleo !== 'undefined' && sesionPistoleo?.sucursal ? '?sucursal='+encodeURIComponent(sesionPistoleo.sucursal) : ''));
+    const resp = await apiFetch(API_URL + (HTC.GoogleAuth.usuario()?.role?.startsWith('AUDITOR_') && typeof sesionPistoleo !== 'undefined' && sesionPistoleo?.sucursal ? '?sucursal='+encodeURIComponent(sesionPistoleo.sucursal) : ''));
     const data = await resp.json();
     if (!data.ok) throw Error(data.error || "Error consultando servidor");
     if(HTC.Precios && (HTC.GoogleAuth.usuario()?.admin || !HTC.GoogleAuth.usuario()?.role?.startsWith('AUDITOR_'))) {

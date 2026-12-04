@@ -487,3 +487,50 @@ body {
 }
 
 .img-preview-aud { height: 155px; object-fit: contain; border-radius: 14px; background: #fff; cursor: zoom-in; }
+/* V92 — módulo de comité gerencial. No modifica otros módulos. */
+#appPrincipal.modo-comite-gerencial {max-width:1280px!important; --comite-header-height:100px;}
+.modo-comite-gerencial .app-header {padding:7px 12px;border-radius:12px;background:linear-gradient(115deg,#4338ca,#6d28d9);margin-bottom:8px!important;}
+.modo-comite-gerencial .app-header .nav-segmented {margin-top:5px;}
+.modo-comite-gerencial .app-header .nav-link {padding:4px 8px;border-radius:7px;}
+.comite-filtros {position:sticky;top:var(--comite-header-height,100px);z-index:1030;border-radius:12px!important;}
+.comite-filtros-top {display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.8rem;flex-wrap:wrap;}
+.comite-filtros-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.2fr) auto;gap:8px;align-items:end;margin-top:6px;}
+.comite-filtros-grid>div {min-width:0;}
+.comite-filtros-grid .form-label {font-size:.72rem;font-weight:700;color:#475569;margin-bottom:3px;}
+.comite-filtros-grid select,.comite-filtros-grid input {font-size:.78rem;min-height:34px;}
+.comite-ficha {border-radius:14px!important;}
+.comite-ficha-grid {display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:16px;align-items:start;}
+.comite-ficha-grid>div {min-width:0;}
+.comite-ficha .pasarela-box {background:radial-gradient(ellipse at center,#f8fafc,#e2e8f0);border-radius:12px;padding:12px 42px;touch-action:pan-y;}
+.comite-foto-abrir {display:block;width:100%;border:0;padding:0;background:none;cursor:zoom-in;}
+.comite-ficha .pasarela-img {height:clamp(250px,37vh,430px);width:auto;max-width:100%;object-fit:contain;background:transparent;border-radius:8px;box-shadow:0 10px 24px #0f172a26;}
+.comite-foto-vacia {min-height:240px;display:grid;place-items:center;color:#64748b;font-size:.85rem;}
+.comite-ficha .pasarela-btn {background:#5145ad;width:32px;height:32px;box-shadow:0 3px 8px #1e293b33;}
+.comite-ficha .pasarela-contador {background:#4338ca;}
+.comite-ficha .novedad-box-pro {margin-bottom:0;overflow-wrap:anywhere;}
+.comite-ficha .serial-chip {max-width:100%;overflow-wrap:anywhere;}
+.comite-economia,.comite-votos-panel {border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:12px;margin-bottom:10px;}
+.comite-seccion-titulo {display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#475569;margin-bottom:8px;}
+.comite-seccion-titulo span {text-transform:none;font-weight:600;letter-spacing:0;}
+.comite-montos {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.comite-montos small,.comite-montos strong {display:block;overflow-wrap:anywhere;}
+.comite-montos small {font-size:.72rem;color:#64748b;}
+.comite-montos strong {font-size:1.12rem;font-variant-numeric:tabular-nums;color:#1e293b;}
+.comite-montos>div:nth-child(even) strong {color:#166534;}
+.comite-economia>small {display:block;margin-top:8px;font-size:.7rem;}
+.comite-votos-panel{text-align:center;}
+.comite-voto-numero {font-size:2.1rem;font-weight:800;line-height:1.15;color:#92400e;font-variant-numeric:tabular-nums;}
+.comite-voto-numero.completo {color:#166534;}
+.comite-avance {height:6px;background:#e2e8f0;border-radius:10px;overflow:hidden;margin:8px auto 10px;width:85%;}
+.comite-avance>div {height:100%;background:#6366f1;}
+.comite-votos-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.comite-voto {border-radius:6px;padding:6px;font-size:.73rem;overflow-wrap:anywhere;}
+.comite-voto strong,.comite-voto span {display:block;}
+.comite-voto.pendiente {background:#fef3c7;color:#92400e;}
+.comite-voto.registrado {background:#dcfce7;color:#166534;}
+.comite-mensaje-voto {font-size:.75rem;font-weight:700;margin-top:8px;color:#475569;}
+.comite-ficha .btn-decision {border-radius:7px;min-height:38px;padding:6px 8px;font-size:.8rem;box-shadow:none;}
+.comite-ficha .btn-desc{background:#9d174d;}.comite-ficha .btn-obs{background:#a16207;}.comite-ficha .btn-tras{background:#4f46e5;}.comite-ficha .btn-reem{background:#047857;}.comite-ficha .btn-baja{background:#334155;}
+.comite-ficha .btn-decision:disabled{opacity:.5;cursor:not-allowed;}
+@media(max-width:991px){.comite-filtros-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.comite-ficha-grid{grid-template-columns:minmax(0,1fr);gap:12px;}}
+@media(max-width:576px){.comite-filtros-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}.comite-ficha{padding:10px!important;}.comite-ficha .pasarela-img{height:clamp(180px,32vh,280px);}.comite-ficha .btn-decision{min-height:44px;}.comite-ficha .ficha-top-meta>div{flex-wrap:wrap;}.comite-ficha .comite-montos strong{font-size:1rem;}.comite-filtros{max-height:45vh;overflow:auto;}.comite-filtros-grid select,.comite-filtros-grid input{min-height:38px;}}

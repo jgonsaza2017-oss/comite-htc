@@ -1,28 +1,17 @@
-<div class="card p-3 mb-3">
-  <div class="row g-2 align-items-end">
-    <div class="col-6 col-md-3">
-      <label class="form-label small fw-bold text-muted mb-1">Sucursal</label>
-      <select id="selSucursalComite" class="form-select form-select-sm fw-bold" onchange="aplicarFiltrosComite()">
-        <option value="TODAS">Todas las sedes</option>
-      </select>
-    </div>
-    <div class="col-6 col-md-3">
-      <label class="form-label small fw-bold text-muted mb-1">Estado / Voto</label>
-      <select id="selEstadoComite" class="form-select form-select-sm fw-bold" onchange="aplicarFiltrosComite()">
-        <option value="TODOS">Todos los lotes</option>
-        <option value="PENDIENTES_MI_VOTO">Pendientes de mi voto</option>
-        <option value="COMPLETOS_4_4">Completos 4/4</option>
-        <option value="INCOMPLETOS">Incompletos</option>
-      </select>
-    </div>
-    <div class="col-8 col-md-4">
-      <label class="form-label small fw-bold text-muted mb-1">Buscar código o producto</label>
-      <input type="text" id="txtBuscarComite" class="form-control form-control-sm" placeholder="Ej. 1024, parlante, serial..." oninput="aplicarFiltrosComite()">
-    </div>
-    <div class="col-4 col-md-2">
-      <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold rounded-3" onclick="cargarDatos()">🔄 Refrescar</button>
-    </div>
+<section class="card comite-filtros p-2 mb-3" aria-label="Filtros del comité">
+  <div class="comite-filtros-top">
+    <div><strong>Revisión del comité</strong><small id="comiteFiltroResumen" class="text-muted ms-2" aria-live="polite"></small></div>
+    <button type="button" class="btn btn-outline-secondary btn-sm comite-toggle-filtros" aria-controls="comiteFiltrosCampos" aria-expanded="true" onclick="alternarFiltrosComite(this)">Ocultar filtros</button>
   </div>
-</div>
-
+  <div id="comiteFiltrosCampos" class="comite-filtros-grid">
+    <div><label for="selSucursalComite" class="form-label">Sucursal</label><select id="selSucursalComite" class="form-select form-select-sm" onchange="cambiarClasificacionComite()"><option value="TODAS">Todas las sedes</option></select></div>
+    <div><label for="selEstadoComite" class="form-label">Estado / Voto</label><select id="selEstadoComite" class="form-select form-select-sm" onchange="renderComite()">
+      <option value="TODOS">Todos los lotes</option><option value="PENDIENTES_MI_VOTO">Pendientes de mi voto</option><option value="COMPLETOS_2_2">Completos 2/2</option><option value="INCOMPLETOS">Incompletos</option>
+    </select></div>
+    <div><label for="selFamiliaComite" class="form-label">Familia</label><select id="selFamiliaComite" class="form-select form-select-sm" onchange="cambiarClasificacionComite()"><option value="">Todas las familias</option></select></div>
+    <div><label for="selCategoriaComite" class="form-label">Categoría</label><select id="selCategoriaComite" class="form-select form-select-sm" onchange="aplicarFiltrosComite(true)"><option value="">Todas las categorías</option></select></div>
+    <div><label for="txtBuscarComite" class="form-label">Buscar</label><input type="search" id="txtBuscarComite" class="form-control form-control-sm" placeholder="PLU, producto, serial…" oninput="aplicarFiltrosComite(true)"></div>
+    <button type="button" class="btn btn-outline-primary btn-sm" onclick="cargarDatos()">Refrescar</button>
+  </div>
+</section>
 <div id="tarjetaComiteActual"></div>

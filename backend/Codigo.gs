@@ -488,7 +488,14 @@ function leerSobrantes_(ss) {
   })).filter(x => x.codigo !== '');
 }
 
-// ==================== VOTOS DEL COMITÉ 4/4 ====================
+// ==================== VOTOS DEL COMITÉ 2/2 ====================
+
+function consensoComite92_(votos) {
+  const obligatorios=['ORLANDO','ANDRES'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
+  if(obligatorios.length<2)return 'En votación ('+obligatorios.length+'/2)';
+  const todos=['ORLANDO','ANDRES','OSMEL','ANGELICA'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
+  return new Set(todos).size===1?'APROBADO: '+obligatorios[0]:'REVISAR DIFERENCIAS';
+}
 
 function registrarVotoComite_(ss, data) {
   const lock = LockService.getScriptLock();
@@ -500,22 +507,15 @@ function registrarVotoComite_(ss, data) {
     const col = mapa[data.evaluador];
     if (!['OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(data.evaluador) || !col || !Number.isInteger(fila) || fila < 2 || fila > sh.getLastRow() || !String(data.decision||'').trim()) return { ok: false, error: 'Fila, evaluador o decisión inválidos' };
 
+    if (String(sh.getRange(fila,mapa.SUCURSAL).getValue()).trim()!==String(data.sucursal||'').trim() || String(sh.getRange(fila,mapa.CODIGO).getValue()).trim()!==String(data.codigo||'').trim() || String(sh.getRange(fila,mapa.SERIALES).getValue()||'').trim()!==String(data.seriales||'').trim()) return {ok:false,error:'El lote cambió. Refresca antes de votar.'};
     const textoVoto = data.motivo ? `${data.decision} (${data.motivo})` : data.decision;
     sh.getRange(fila, col).setValue(textoVoto);
 
-    const votosFila = ['OSMEL', 'ANGELICA', 'ORLANDO', 'ANDRES']
-      .map(k => String(sh.getRange(fila, mapa[k]).getValue() || '').trim())
-      .filter(Boolean);
-
-    let consenso = 'En votación (' + votosFila.length + '/4)';
-    if (votosFila.length === 4) {
-      const bases = votosFila.map(v => v.split('(')[0].trim());
-      const unicos = [...new Set(bases)];
-      consenso = unicos.length === 1 ? 'APROBADO: ' + votosFila[0] : 'REVISAR DIFERENCIAS';
-    }
+    const votos = Object.fromEntries(['OSMEL','ANGELICA','ORLANDO','ANDRES'].map(k=>[k,String(sh.getRange(fila,mapa[k]).getValue()||'').trim()]));
+    const consenso = consensoComite92_(votos);
     sh.getRange(fila, mapa['CONSENSO']).setValue(consenso);
 
-    return { ok: true, consenso: consenso };
+    return { ok: true, consenso: consenso, votos: votos };
   } finally {
     lock.releaseLock();
   }
@@ -553,7 +553,7 @@ function importarLotesComite_(ss, lotes) {
         row[mapa['PRECIOVENTA'] - 1] = Number(l.precioVenta || 0);
         row[mapa['ESTADO'] - 1] = String(l.estado || 'Bueno / funcional').trim();
         row[mapa['OBSERVACION'] - 1] = String(l.observacion || '').trim();
-        row[mapa['CONSENSO'] - 1] = 'Pendiente (0/4)';
+        row[mapa['CONSENSO'] - 1] = 'Pendiente (0/2)';
         nuevasFilas.push(row);
       }
     });
@@ -689,7 +689,7 @@ function guardarCierrePistoleo_(ss, data) {
         row[mapa['PRECIOVENTA'] - 1] = Number(l.precioVenta || 0);
         row[mapa['ESTADO'] - 1] = String(l.estado || 'Bueno / funcional').trim();
         row[mapa['OBSERVACION'] - 1] = String(l.observacion || '').trim();
-        row[mapa['CONSENSO'] - 1] = 'Pendiente (0/4)';
+        row[mapa['CONSENSO'] - 1] = 'Pendiente (0/2)';
         row[mapa['FOTO1PRODUCTO'] - 1] = urlF1;
         row[mapa['FOTO2CAJAESTADO'] - 1] = urlF2;
         row[mapa['FECHAAUDITORIA'] - 1] = fecha;
