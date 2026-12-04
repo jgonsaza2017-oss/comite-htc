@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const ctx=vm.createContext({console,LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},SpreadsheetApp:{flush(){}}});
+vm.runInContext(fs.readFileSync(__dirname+'/../backend/Codigo.gs','utf8'),ctx);
+const run=s=>vm.runInContext(s,ctx);
+const admin=run('HTE_ADMIN_EMAIL');ctx.admin=admin;
+const rows=[['111',admin,'AUDITOR_1','APROBADO',''],['222','test@example.com','','PENDIENTE',''],['333','other@example.com','ANDRES','BLOQUEADO','']];
+const sheet={getLastRow:()=>rows.length+1,getRange:(r,c,n,m)=>({getDisplayValues:()=>rows.slice(r-2,r-2+n).map(x=>x.slice(c-1,c-1+m)),setValues:v=>{rows[r-2].splice(c-1,m,...v[0]);}})};
+const log={appendRow(){}};ctx.ss={getSheetByName:n=>n==='USUARIOS_AUTH'?sheet:log};
+ctx.d={accion:'usuarios_actualizar',sub:'222',role:'ORLANDO',status:'APROBADO',baseRole:'',baseStatus:'PENDIENTE'};ctx.u={role:'ORLANDO',status:'APROBADO',email:'test@example.com'};
+assert.throws(()=>run('hteAuthorized_(ss,u,d)'));ctx.u={role:'AUDITOR_1',status:'APROBADO',email:admin};run('hteAuthorized_(ss,u,d)');
+assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,true);assert.equal(rows[1][2],'ORLANDO');assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,false);
+ctx.d={...ctx.d,baseRole:'ORLANDO',baseStatus:'APROBADO',status:'BLOQUEADO'};assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,true);
+ctx.d={...ctx.d,baseStatus:'BLOQUEADO',status:'APROBADO'};assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,true);
+ctx.d={...ctx.d,role:'ANDRES',baseStatus:'APROBADO'};assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,false);
+ctx.d={...ctx.d,sub:'111',role:'OSMEL',baseRole:'AUDITOR_1'};assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,false);
+console.log('PASS administración exclusiva, aprobación, bloqueo, reactivación, conflictos e identidad principal protegida');

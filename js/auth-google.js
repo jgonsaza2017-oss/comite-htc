@@ -12,6 +12,7 @@ HTC.GoogleAuth=(()=>{
     el('accordionAccesoPrincipal')?.classList.toggle('d-flex',approved());
     el('btnSalirGoogleAuth')?.classList.toggle('d-none',!user);
     el('alertaRecuperacionLocal')?.classList.toggle('d-none',!approved());
+    el('btnUsuariosAuth')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     el('btnMaestroPrecios')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     if(!approved())return;
     const aud=user.role.startsWith('AUDITOR_'), admin=user.admin===true;
