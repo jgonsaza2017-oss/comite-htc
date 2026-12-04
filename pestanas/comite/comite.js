@@ -50,6 +50,7 @@ function ajustarCabeceraComite() {
 }
 
 function obtenerClaveVotoUsuario() {
+  if(window.HTC?.GoogleAuth?.usuario?.()?.voto===false)return '';
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
   const raw = String(perfil?.carril || usuarioActivo || '').trim().toUpperCase();
   if (['OSMEL', 'OSWAL'].includes(raw)) return 'OSMEL';
@@ -317,24 +318,24 @@ function renderFichaComite() {
       <div class="comite-seccion-titulo justify-content-center">Registrar decisión</div>
       <div class="row g-2 comite-botones">
         <div class="col-6 col-md-4">
-          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-desc w-100" onclick="abrirDetalleVoto92('Descuento')">Descuento</button>
+          <button type="button" ${(!claveVoto || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-desc w-100" onclick="abrirDetalleVoto92('Descuento')">Descuento</button>
         </div>
         <div class="col-6 col-md-4">
-          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-obs w-100" onclick="abrirDetalleVoto92('Obsequio / Merch')">Obsequio</button>
+          <button type="button" ${(!claveVoto || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-obs w-100" onclick="abrirDetalleVoto92('Obsequio / Merch')">Obsequio</button>
         </div>
         <div class="col-6 col-md-4">
-          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-tras w-100" onclick="abrirDetalleVoto92('Traslado')">Traslado</button>
+          <button type="button" ${(!claveVoto || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-tras w-100" onclick="abrirDetalleVoto92('Traslado')">Traslado</button>
         </div>
         <div class="col-6 col-md-6">
-          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-reem w-100" onclick="abrirDetalleVoto92('Reempaque')">Reempaque</button>
+          <button type="button" ${(!claveVoto || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-reem w-100" onclick="abrirDetalleVoto92('Reempaque')">Reempaque</button>
         </div>
         <div class="col-12 col-md-6">
-          <button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-baja w-100" onclick="abrirDetalleVoto92('Baja')">Dar de baja</button>
+          <button type="button" ${(!claveVoto || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn-decision btn-baja w-100" onclick="abrirDetalleVoto92('Baja')">Dar de baja</button>
         </div>
-        <div class="col-12"><button type="button" ${(HTC.GoogleAuth.usuario()?.admin || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn btn-outline-secondary btn-sm w-100" onclick="abrirDetalleVoto92('Otra opción')">Otra opción</button></div>
+        <div class="col-12"><button type="button" ${(!claveVoto || /^APROBADO DEFINITIVO:/.test(item.consenso||'')) ? 'disabled' : ''} class="btn btn-outline-secondary btn-sm w-100" onclick="abrirDetalleVoto92('Otra opción')">Otra opción</button></div>
       </div>
       ${/^APROBADO DEFINITIVO:/.test(item.consenso||'')?`<div class="alert alert-success small mt-2">${escapeComite(item.consenso)}</div>`:''}
-      ${HTC.GoogleAuth.usuario()?.admin?`<button class="btn btn-outline-success btn-sm w-100 mt-2" ${votosCompletos?'':'disabled'} onclick="abrirDefinitiva92()">${/^APROBADO DEFINITIVO:/.test(item.consenso||'')?'Revisar decisión definitiva':'Decisión definitiva'}</button>`:''}
+      ${HTC.GoogleAuth.puedeDefinitiva()?`<button class="btn btn-outline-success btn-sm w-100 mt-2" ${votosCompletos?'':'disabled'} onclick="abrirDefinitiva92()">${/^APROBADO DEFINITIVO:/.test(item.consenso||'')?'Revisar decisión definitiva':'Decisión definitiva'}</button>`:''}
       </div></div>
     </div>
   `;
@@ -422,7 +423,7 @@ async function emitirVotoComite(decision,motivo) {
   if(idx>=0){indiceComite=idx;indiceFotoPasarela=0;renderFichaComite();}
 }
 function abrirDefinitiva92(){
- const item=listaFiltrada[indiceComite];if(!item||!HTC.GoogleAuth.usuario()?.admin||votosRegistradosComite(item)!==2)return;
+ const item=listaFiltrada[indiceComite];if(!item||!HTC.GoogleAuth.puedeDefinitiva()||votosRegistradosComite(item)!==2)return;
  const dlg=document.createElement('dialog');dlg.style.cssText='max-width:min(94vw,520px);width:100%;border:0;border-radius:12px;padding:20px';
  dlg.innerHTML=`<form><h5>Decisión definitiva</h5><label class="form-label">Quién tomó la decisión</label><input class="form-control mb-2" name="responsable" required maxlength="120"><label class="form-label">Acción aprobada</label><select class="form-select mb-2" name="decision">${['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].map(x=>`<option>${escapeComite(x)}</option>`).join('')}</select><label class="form-label">Instrucción definitiva</label><input class="form-control mb-2" name="motivo" required maxlength="500"><p class="small text-muted" data-ayuda></p><label class="form-label">Justificación</label><textarea class="form-control" name="justificacion" required maxlength="500"></textarea><div class="d-flex gap-2 mt-3 justify-content-end"><button type="button" class="btn btn-outline-secondary" data-cancel>Cancelar</button><button class="btn btn-success" type="submit">Confirmar</button></div></form>`;
  document.body.append(dlg);const f=dlg.querySelector('form'),ayuda=()=>{dlg.querySelector('[data-ayuda]').textContent=f.elements.decision.value==='Descuento'?'Escribe Descuento: 20% o Precio final COP: 30000':'Indica destino, condiciones o instrucciones según la acción.';};f.elements.decision.onchange=ayuda;ayuda();dlg.querySelector('[data-cancel]').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());
@@ -449,7 +450,7 @@ function actualizarNotificaciones92(inicial=false){
 function abrirNotificaciones92(){
  if(window.HTC?.Auth?.getUsuarioActual()?.tipo!=='COMITE'||!HTC.GoogleAuth.approved())return;
  const dlg=document.getElementById('notificaciones92');if(!dlg)return;
- const r=resumenNotificaciones92(listaComite,obtenerClaveVotoUsuario());const admin=HTC.GoogleAuth.usuario()?.admin;
+ const r=resumenNotificaciones92(listaComite,obtenerClaveVotoUsuario());const admin=HTC.GoogleAuth.puedeDefinitiva();
  const cuerpo=dlg.querySelector('[data-noticias]');cuerpo.replaceChildren();
  const resumen=document.createElement('p');resumen.className='small text-muted';resumen.textContent=`${r.revisados} lotes revisados · ${r.sedes} sucursales con votación completa`;cuerpo.append(resumen);
  for(const [titulo,items,filtro] of [['Decisiones definitivas pendientes',r.definitivas,'DEFINITIVAS_PENDIENTES'],['Mis votos pendientes',r.votos,'PENDIENTES_MI_VOTO'],['Decisiones definitivas registradas',r.registradas,'DEFINITIVAS_REGISTRADAS']]){

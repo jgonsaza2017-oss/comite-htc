@@ -4,7 +4,7 @@
  */
 const HTE_OAUTH_CLIENT_ID = '162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.googleusercontent.com';
 const HTE_ADMIN_EMAIL = 'johanrcminvent@gmail.com';
-const HTE_ROLES = ['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES'];
+const HTE_ROLES = ['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA'];
 const HTE_BOG = ['SANTA LIBRADA','YOMASA','DIANA TURBAY','UNISUR 1','UNISUR 2','ALTAVISTA','CENTRO PORVENIR','SUBA RINCÓN','LUCERO','CC ATALAYAS','ATALAYAS 2','CENTRO MAYOR','CC PLAZA DE LAS AMÉRICAS','CC TINTAL','RESTREPO 2','RESTREPO 3','JUAN REY','LTE LA VICTORIA','BOSA JARDÍN','EL ENSUEÑO','LTE BOSA HOLANDA'];
 function doGet(e) { return responderJSON_({ok:false,version:92,auth:'required',message:'Use POST autenticado'}); }
 function hteTestSS_() {
@@ -25,11 +25,11 @@ function hteUser_(ss,identity,create) {
   const lock=LockService.getScriptLock(); lock.waitLock(10000);
   try {
     let sh=ss.getSheetByName('USUARIOS_AUTH');
-    if(!sh && create){sh=ss.insertSheet('USUARIOS_AUTH');sh.appendRow(['Google_Sub','Correo','Rol','Estado','Registro']);}
+    if(!sh && create){sh=ss.insertSheet('USUARIOS_AUTH');sh.appendRow(['Google_Sub','Correo','Rol','Estado','Registro','Configuracion_JSON']);}
     if(!sh)return null;
-    const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,5).getDisplayValues():[];
+    const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,6).getDisplayValues():[];
     const row=rows.find(r=>r[0]===identity.sub);
-    if(row){const unique=rows.filter(r=>r[2]===row[2]&&r[3]==='APROBADO').length===1;return {sub:identity.sub,email:identity.email,role:row[2],status:row[3]==='APROBADO'&&!unique?'BLOQUEADO':row[3]};}
+    if(row){const unique=rows.filter(r=>r[0]===identity.sub).length===1 && (row[2]==='CONSULTA'||rows.filter(r=>r[2]===row[2]&&r[3]==='APROBADO').length===1);return {sub:identity.sub,email:identity.email,role:row[2],status:row[3]==='APROBADO'&&!unique?'BLOQUEADO':row[3],...configUsuario92_(row[2],row[5])};}
     if(!create)return null;
     const bootstrap=identity.email===HTE_ADMIN_EMAIL && !rows.some(r=>r[2]==='AUDITOR_1' || r[1]===HTE_ADMIN_EMAIL);
     const user={sub:identity.sub,email:identity.email,role:bootstrap?'AUDITOR_1':'',status:bootstrap?'APROBADO':'PENDIENTE'};
@@ -51,8 +51,8 @@ function hteAuthorized_(ss,u,d) {
   if(['precios_leer','precios_historial'].includes(accion))return;
   if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
-  if(accion==='decision_definitiva'){if(!admin)throw Error('Solo administrador autorizado');return;}
-  if(accion==='votar') {if(aud || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
+  if(accion==='decision_definitiva'){if(!admin && !(u.role==='CONSULTA' && u.definitiva===true))throw Error('Sin permiso de decisión definitiva');return;}
+  if(accion==='votar') {if(aud || u.role==='CONSULTA' || u.voto===false || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
   if(!aud)throw Error('Acción no autorizada');
   if(accion==='configurar_dias_vivo'){sede(d.sucursal);if(!admin)throw Error('Configuración no autorizada');validarDias92_(d.minDias);return;}
   if(accion==='completar_foto_vivo'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto))||! /^[a-zA-Z0-9_-]{1,80}$/.test(String(d.codigo||'')))throw Error('Foto inválida');return;}
@@ -78,6 +78,7 @@ function doPost(e) {
     const identity=hteIdentity_(d.idToken);delete d.idToken;
     const u=hteUser_(ss,identity,d.accion==='auth_info');
     if(d.accion==='auth_info')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
+    if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
     if(d.accion==='usuarios_listar')return responderJSON_({ok:true,usuarios:usuariosListar92_(ss)});
     if(d.accion==='usuarios_actualizar')return responderJSON_(usuariosActualizar92_(ss,d,u.email));
@@ -86,7 +87,7 @@ function doPost(e) {
     if(d.accion==='precios_publicar')return responderJSON_(preciosPublicar92_(ss,d,u.email));
     if(d.accion==='decision_definitiva')return responderJSON_(registrarDefinitiva92_(ss,d,u.email));
     if(d.accion==='votar')return responderJSON_(registrarVotoComite_(ss,d,u.email));
-    if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}});
+    if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}},u);
     if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
     }
@@ -96,13 +97,14 @@ function doPost(e) {
 // Sin carpeta alternativa: las fotos de prueba nunca usan producción.
 const NOMBRE_HOJA_COMITE = 'Comite_Decisiones';
 
-function leerDatosAuth_(e) {
+function leerDatosAuth_(e,u) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const comite = leerComite_(ss);
-  const faltantes = leerFaltantes_(ss);
-  const sobrantes = leerSobrantes_(ss);
-  const sesionVivo = obtenerSesionPistoleoVivo_(ss, e && e.parameter && e.parameter.sucursal);
-  const cruces = leerCruces_(ss);
+  const consulta=u?.role==='CONSULTA';
+  const faltantes = consulta?[]:leerFaltantes_(ss);
+  const sobrantes = consulta?[]:leerSobrantes_(ss);
+  const sesionVivo = consulta?null:obtenerSesionPistoleoVivo_(ss, e && e.parameter && e.parameter.sucursal);
+  const cruces = consulta?[]:leerCruces_(ss);
 
   return responderJSON_({
     ok: true,
@@ -1157,10 +1159,16 @@ function registrarDefinitiva92_(ss,d,actor){
   }finally{lock.releaseLock();}
 }
 
+// Configuración individual: los roles históricos conservan sus permisos por defecto.
+function configUsuario92_(role,raw){
+  let c={};try{c=JSON.parse(raw||'{}')||{};}catch(e){c={voto:false};}
+  const obligatorio=['ORLANDO','ANDRES'].includes(role);
+  return {nombre:typeof c.nombre==='string'?c.nombre:'',voto:obligatorio||(['OSMEL','ANGELICA'].includes(role)&&c.voto!==false),definitiva:role==='CONSULTA'&&c.definitiva===true};
+}
 // Administración de solicitudes autenticadas; no se crean identidades manualmente.
 function usuariosListar92_(ss){
   const sh=ss.getSheetByName('USUARIOS_AUTH');
-  return !sh||sh.getLastRow()<2?[]:sh.getRange(2,1,sh.getLastRow()-1,5).getDisplayValues().map(r=>({sub:r[0],email:r[1],role:r[2],status:r[3]}));
+  return !sh||sh.getLastRow()<2?[]:sh.getRange(2,1,sh.getLastRow()-1,6).getDisplayValues().map(r=>({sub:r[0],email:r[1],role:r[2],status:r[3],...configUsuario92_(r[2],r[5])}));
 }
 function usuariosActualizar92_(ss,d,actor){
   if(actor!==HTE_ADMIN_EMAIL)throw Error('Solo administrador');
@@ -1172,10 +1180,15 @@ function usuariosActualizar92_(ss,d,actor){
     if(!prev||rows.filter(r=>r.sub===d.sub).length!==1||prev.email===HTE_ADMIN_EMAIL||prev.role==='AUDITOR_1')return {ok:false,error:'Cuenta protegida o inexistente'};
     if(prev.role!==d.baseRole||prev.status!==d.baseStatus)return {ok:false,error:'La cuenta cambió; actualiza el listado'};
     if(prev.role&&prev.role!==d.role)return {ok:false,error:'No se puede reasignar un perfil vinculado al historial'};
-    if(rows.some(r=>r.sub!==d.sub&&r.role===d.role))return {ok:false,error:'Perfil ya vinculado a otra identidad'};
-    let log=ss.getSheetByName('HISTORIAL_USUARIOS_AUTH');if(!log){log=ss.insertSheet('HISTORIAL_USUARIOS_AUTH');log.appendRow(['Fecha','Actor','Google_Sub','Rol anterior','Estado anterior','Rol nuevo','Estado nuevo']);}
-    log.appendRow([new Date(),actor,"'"+prev.sub,prev.role,prev.status,d.role,d.status]);
-    sh.getRange(i+2,3,1,2).setValues([[d.role,d.status]]);SpreadsheetApp.flush();
+    if(d.role!=='CONSULTA'&&rows.some(r=>r.sub!==d.sub&&r.role===d.role))return {ok:false,error:'Perfil ya vinculado a otra identidad'};
+    const nombre=d.nombre===undefined?prev.nombre:String(d.nombre).trim();
+    if(nombre.length>120||/[\x00-\x1f]/.test(nombre)|| (d.role==='CONSULTA'&&!nombre))return {ok:false,error:'Nombre válido requerido para consulta'};
+    if((d.nombre!==undefined||d.voto!==undefined||d.definitiva!==undefined||d.baseConfig!==undefined)&&d.baseConfig!==JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva}))return {ok:false,error:'Permisos cambiaron; actualiza el listado'};
+    const conf=configUsuario92_(d.role,JSON.stringify({nombre,voto:d.voto===undefined?(prev.role?prev.voto:true):d.voto===true,definitiva:d.definitiva===undefined?prev.definitiva:d.definitiva===true}));
+    let log=ss.getSheetByName('HISTORIAL_USUARIOS_AUTH');if(!log){log=ss.insertSheet('HISTORIAL_USUARIOS_AUTH');log.appendRow(['Fecha','Actor','Google_Sub','Rol anterior','Estado anterior','Rol nuevo','Estado nuevo','Configuracion anterior','Configuracion nueva']);}
+    log.appendRow([new Date(),actor,"'"+prev.sub,prev.role,prev.status,d.role,d.status,JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva}),JSON.stringify(conf)]);
+    const registro=sh.getRange(i+2,5).getValue();
+    sh.getRange(i+2,3,1,4).setValues([[d.role,d.status,registro,JSON.stringify(conf)]]);SpreadsheetApp.flush();
     return {ok:true};
   }finally{lock.releaseLock();}
 }

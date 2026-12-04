@@ -88,7 +88,7 @@ HTC.Auth = (() => {
     sesionUsuario = {
       tipo, // 'AUDITOR_BOGOTA' | 'REGIONAL' | 'COMITE'
       carril, // 'AUDITOR_1' | 'AUDITOR_2' | nombre miembro comité
-      nombre: HTC.GoogleAuth.usuario()?.admin && carril==='AUDITOR_2' ? 'Johan · Apoyo carril 2' : nombreVisible,
+      nombre: HTC.GoogleAuth.usuario()?.admin && carril==='AUDITOR_2' ? 'Johan · Apoyo carril 2' : (HTC.GoogleAuth.usuario()?.nombre || nombreVisible),
       ambiente: tipo === 'REGIONAL' ? 'REGIONAL' : (tipo === 'AUDITOR_BOGOTA' ? 'BOGOTA' : 'COMITE'),
       tiendaRegional: tiendaRegionalAsignada,
       ingresoEn: new Date().toISOString()

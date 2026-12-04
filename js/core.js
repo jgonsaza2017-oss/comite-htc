@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92p6c';
+const APP_VER = '92p7b1';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
@@ -192,7 +192,7 @@ async function mostrarAppPrincipal() {
     document.getElementById('btnTabComite').classList.remove('d-none');
     document.getElementById('btnTabCarga').classList.add('d-none');
     document.getElementById('btnTabPistoleo').classList.add('d-none');
-    document.getElementById('btnTabDashboard').classList.remove('d-none');
+    document.getElementById('btnTabDashboard').classList.toggle('d-none',usuarioActivo==='CONSULTA');
     await cambiarVistaPestana('comite');
   }
 
@@ -213,7 +213,7 @@ function cerrarSesionUsuario() {
 async function cambiarVistaPestana(nombre) {
   if(!HTC.GoogleAuth.approved())return;
   const tipo=HTC.Auth.getUsuarioActual()?.tipo;
-  if(!(tipo==='AUDITOR_BOGOTA'?['fotos','pistoleo','panel']:tipo==='COMITE'?['comite','panel']:tipo==='REGIONAL'?['regional']:[]).includes(nombre))return;
+  if(!(tipo==='AUDITOR_BOGOTA'?['fotos','pistoleo','panel']:tipo==='COMITE'?(usuarioActivo==='CONSULTA'?['comite']:['comite','panel']):tipo==='REGIONAL'?['regional']:[]).includes(nombre))return;
   vistaActual = nombre;
   document.getElementById('appPrincipal')?.classList.toggle('modo-comite-gerencial', nombre==='comite');
   await asegurarModuloPestana(nombre);
@@ -270,6 +270,7 @@ async function cargarDatos() {
     if(HTC.Precios && (HTC.GoogleAuth.usuario()?.admin || !HTC.GoogleAuth.usuario()?.role?.startsWith('AUDITOR_'))) {
       try { await HTC.Precios.refresh(); } catch (e) { HTC.Precios.clear(); console.warn('Maestro no confirmado:',e.message); }
     }
+    if(!HTC.GoogleAuth.approved())return;
     listaComite = (data.comite || [])
       .filter(x => Number(x.dias || 0) >= MIN_DIAS_COMITE)
       .map(x => {
