@@ -147,32 +147,53 @@ function seleccionarTiendaEnDropdown(nombreTienda) {
   HTC.Local.setItem('htc_tienda_activa', norm);
 }
 
+// Preferir el respaldo completo (incluye fotos); nunca sustituirlo por uno ligero
+// si IndexedDB falla. Un respaldo de otra sede no es recuperable en esta ruta.
+async function leerRespaldoSeguro92_(sucursal) {
+  const sede=normSuc(sucursal);
+  if(!sede) return null;
+  const completo=await HTC.Storage.recuperarSesion(sede,true);
+  if(completo){
+    if(normSuc(completo.sucursal)!==sede||!Array.isArray(completo.items))throw Error('Respaldo local inconsistente');
+    return completo;
+  }
+  const raw=HTC.Local.getItem(claveSesionPorSede(sede));
+  if(!raw)return null;
+  const ligero=JSON.parse(raw);
+  if(normSuc(ligero?.sucursal)!==sede||!Array.isArray(ligero.items))throw Error('Respaldo local inconsistente');
+  return ligero;
+}
+
 async function cambiarTiendaActivaPistoleo(valor) {
   const suc = normSuc(valor);
-  HTC.Local.setItem('htc_tienda_activa', suc);
   if (!suc) return;
   if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
     try { HTC.Local.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify({...sesionPistoleo,items:sesionPistoleo.items.map(({foto1,foto2,...resto})=>resto)})); } catch(e) { console.warn(e); }
-    if (window.HTC?.Storage) await HTC.Storage.guardarSesion(sesionPistoleo);
+    if (!window.HTC?.Storage || !await guardarSesionPistoleoLocal()) {
+      seleccionarTiendaEnDropdown(sesionPistoleo.sucursal);
+      alert("No se pudo respaldar el inventario actual. No se cambió de tienda."); return;
+    }
   }
 
-  let guardada = null;
-  if (window.HTC?.Storage) {
-    guardada = await HTC.Storage.recuperarSesion(suc);
+  if(sesionPistoleo && normSuc(sesionPistoleo.sucursal)===suc){actualizarBadgesContextoPistoleo();return;}
+  let guardada;
+  try {guardada=await leerRespaldoSeguro92_(suc);} catch(e){
+    HTC.Storage.fail(e);
+    if(sesionPistoleo?.sucursal)seleccionarTiendaEnDropdown(sesionPistoleo.sucursal);
+    alert('No se pudo verificar el respaldo de la tienda. No se cambió el inventario.');return;
   }
-  if (!guardada) {
-    const raw = HTC.Local.getItem(claveSesionPorSede(suc));
-    guardada = raw ? JSON.parse(raw) : null;
-  }
+  HTC.Local.setItem('htc_tienda_activa', suc);
 
   if (guardada?.items?.length) {
     sesionPistoleo = guardada;
+    restaurarMarcasSesion92_();
     guardarSesionPistoleoLocal();
     restaurarUIPistoleo();
   } else if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === suc) {
     actualizarBadgesContextoPistoleo();
   } else {
     sesionPistoleo = null;
+    restaurarMarcasSesion92_();
     HTC.Local.removeItem('htc_sesion_pistoleo');
     document.getElementById('zonaTrabajoPistoleo')?.classList.add('d-none');
     document.getElementById('panelFotoInmediataPistoleo')?.classList.add('d-none');
@@ -228,12 +249,31 @@ function guardarEstadoDeshacerLocal() {
   HTC.Local.setItem('htc_sobrantes_eliminados', JSON.stringify([...sobrantesEliminadosLocal]));
 }
 
-function guardarSesionPistoleoLocal() {
-  if (!sesionPistoleo) return;
-  sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal);
-  if (window.HTC?.Storage) {
-    HTC.Storage.guardarSesion(sesionPistoleo);
+function restaurarMarcasSesion92_() {
+  const m=sesionPistoleo?.marcasLocales92 || {};
+  plusConFotoPedida=new Set(m.fotos||[]); serialesDeshechosLocal=new Set(m.seriales||[]);
+  ajustesDeshacerPorPlu={...(m.ajustes||{})}; sobrantesEliminadosLocal=new Set(m.sobrantes||[]);
+}
+
+function normalizarContadorCarrilUnico92_(s){
+  const carriles=[...new Set((s?.mitadesCargadas||[]).map(x=>String(x).replace(/_/g,' ')))];
+  if(carriles.length!==1||!['AUDITOR 1','AUDITOR 2'].includes(carriles[0]))return false;
+  let cambio=false;
+  for(const i of s.items||[]){
+    const teo=(i.serialesTeoricos||[]).map(normalizarClavePistoleo),esc=(i.serialesEscaneados||[]).map(normalizarClavePistoleo);
+    if(!teo.length||new Set(teo).size!==teo.length||new Set(esc).size!==esc.length||esc.some(x=>!x||!teo.includes(x))||Number(i.cantFisica)!==esc.length)continue;
+    const nuevo={[carriles[0]]:esc.length};
+    if(JSON.stringify(i.fisicoPorAuditor||{})!==JSON.stringify(nuevo)){i.fisicoPorAuditor=nuevo;cambio=true;}
   }
+  return cambio;
+}
+
+function guardarSesionPistoleoLocal() {
+  if (!sesionPistoleo) return Promise.resolve(false);
+  sesionPistoleo.sucursal = normSuc(sesionPistoleo.sucursal);
+  normalizarContadorCarrilUnico92_(sesionPistoleo);
+  sesionPistoleo.marcasLocales92={fotos:[...plusConFotoPedida],seriales:[...serialesDeshechosLocal],ajustes:{...ajustesDeshacerPorPlu},sobrantes:[...sobrantesEliminadosLocal]};
+  const respaldo = window.HTC?.Storage ? HTC.Storage.guardarSesion(sesionPistoleo) : Promise.resolve(false);
   try {
     const ligera = {
       ...sesionPistoleo,
@@ -242,7 +282,8 @@ function guardarSesionPistoleoLocal() {
     HTC.Local.setItem('htc_sesion_pistoleo', JSON.stringify(ligera));
     const key = claveSesionPorSede(sesionPistoleo.sucursal);
     if (key) HTC.Local.setItem(key, JSON.stringify(ligera));
-  } catch (e) {}
+  } catch (e) { HTC.Storage?.fail(e); }
+  return respaldo;
 }
 
 const marcarPluFotoPedida = (cod) => { const c = normalizarClavePistoleo(cod); if (c) { plusConFotoPedida.add(c); HTC.Local.setItem('htc_plus_foto_pedida', JSON.stringify([...plusConFotoPedida])); } };
@@ -355,7 +396,7 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
     if (!act.foto2 && f2) act.foto2 = f2;
     if (yaPedida || act.foto1 || act.foto2) act.fotoSolicitadaPLU = true;
     if (it.estado && it.estado !== 'Bueno / funcional') act.estado = it.estado;
-    if (it.observacion && it.observacion !== 'Caja deteriorada y con polvo.') act.observacion = it.observacion;
+    if (!act.observacion && it.observacion && it.observacion !== 'Caja deteriorada y con polvo.') act.observacion = it.observacion;
   };
 
   (base.items || []).forEach(unir);
@@ -378,12 +419,15 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
   const crucesMap = new Map();
   [...(base.cruces || []), ...(entrante.cruces || [])].forEach(c => crucesMap.set(`${c.codigoSobrante}|${c.serialSobrante}|${c.codigoFaltante}`, c));
 
-  return {
+  const consolidada={
     ...base, ...entrante, sucursal: sucEntrante || sucBase,
+    auditor: base.auditor || entrante.auditor, marcasLocales92: base.marcasLocales92 || {},
     razonSocial: normCat(entrante.razonSocial || base.razonSocial || HTC.Local.getItem('htc_razon_social_activa') || ''),
     mitadesCargadas: [...new Set([...(base.mitadesCargadas || []), ...(entrante.mitadesCargadas || []), base.auditor, entrante.auditor].filter(Boolean))],
     items: itemsCons, sobrantes: [...sobMapa.values()], cruces: [...crucesMap.values()]
   };
+  normalizarContadorCarrilUnico92_(consolidada);
+  return consolidada;
 }
 
 // ============================================================================
@@ -392,20 +436,11 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
 async function inicializarModuloPistoleo() {
   if (!sesionPistoleo?.items?.length) {
     const tiendaAct = normSuc(HTC.Local.getItem('htc_tienda_activa') || '');
-    if (tiendaAct && window.HTC?.Storage) {
-      const recIDB = await HTC.Storage.recuperarSesion(tiendaAct);
-      if (recIDB?.items?.length) {
-        sesionPistoleo = recIDB;
-        guardarSesionPistoleoLocal();
-      }
-    }
-    if (!sesionPistoleo?.items?.length && tiendaAct) {
-      const kSede = claveSesionPorSede(tiendaAct);
-      const rawSede = kSede ? HTC.Local.getItem(kSede) : null;
-      if (rawSede) {
-        const parsed = JSON.parse(rawSede);
-        if (parsed?.items?.length) { sesionPistoleo = parsed; guardarSesionPistoleoLocal(); }
-      }
+    if(tiendaAct){
+      try {
+        const rec=await leerRespaldoSeguro92_(tiendaAct);
+        if(rec?.items?.length){sesionPistoleo=rec;restaurarMarcasSesion92_();}
+      } catch(e){HTC.Storage.fail(e);alert('No se pudo recuperar el respaldo local. No se reemplazará por una copia incompleta.');return;}
     }
   }
   restaurarAuditorActivoUI();
@@ -421,7 +456,9 @@ async function inicializarModuloPistoleo() {
         syncVivoEnCurso = true;
         const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         try {
-          const d = await (await apiFetch(API_URL + "?sucursal=" + encodeURIComponent(sesionPistoleo.sucursal))).json();
+          const sesionConsultada=sesionPistoleo;
+          const d = await (await apiFetch(API_URL + "?sucursal=" + encodeURIComponent(sesionConsultada.sucursal))).json();
+          if(sesionPistoleo!==sesionConsultada || vistaActual!=='pistoleo')return;
           if (!d.ok) throw Error(d.error || "Consulta rechazada");
           if (d.sesionVivo && normSuc(d.sesionVivo.sucursal) === normSuc(sesionPistoleo.sucursal)) fusionarProgresoEnVivo(d.sesionVivo);
           const bdg = document.getElementById('badgeSyncVivoPistoleo');
@@ -532,7 +569,9 @@ function subirYUnirMitadLike() {
       const baseImportada = JSON.parse(JSON.stringify(sesionNueva));
       const sesionPrevia = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
         ? sesionPistoleo
-        : (window.HTC?.Storage ? await HTC.Storage.recuperarSesion(sucursalFinal) : null);
+        : await leerRespaldoSeguro92_(sucursalFinal);
+      if(sesionPistoleo && normSuc(sesionPistoleo.sucursal)!==sucursalFinal && !await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado");
+      if(!sesionPistoleo || normSuc(sesionPistoleo.sucursal)!==sucursalFinal){sesionPistoleo=sesionPrevia;restaurarMarcasSesion92_();}
       if (sesionPrevia && normSuc(sesionPrevia.sucursal) === sucursalFinal) {sesionNueva.minDias=sesionPrevia.minDias||120;sesionNueva = consolidarSesionesInventarioTotal(sesionPrevia, sesionNueva);}
 
       sesionPistoleo = sesionNueva;
@@ -558,20 +597,29 @@ async function unirseASesionVivo() {
   msg.innerText = '📡 Conectando y cruzando avances desde Google Sheets...';
   try {
     if (!sucSel) { msg.innerText = "Selecciona una sede antes de consultar."; return; }
+    const anterior=sesionPistoleo;
+    if(anterior && normSuc(anterior.sucursal)!==sucSel && !await guardarSesionPistoleoLocal())throw Error('Respaldo local no confirmado');
+    const local=anterior && normSuc(anterior.sucursal)===sucSel ? anterior : await leerRespaldoSeguro92_(sucSel);
     const data = await (await apiFetch(API_URL + "?sucursal=" + encodeURIComponent(sucSel))).json();
+    if(!data.ok)throw Error(data.error||'Consulta rechazada');
+    if(sesionPistoleo!==anterior || normSuc(document.getElementById('txtTiendaPistoleo')?.value || sucSel)!==sucSel)throw Error('Cambió la sesión durante la consulta');
     if (!data.sesionVivo?.items?.length) { msg.innerText = '⚠️ Aún no hay inventario cargado en la nube.'; return; }
     const sucRem = normSuc(data.sesionVivo.sucursal);
     if (sucSel && sucRem && sucSel !== sucRem) {
       msg.innerText = `⚠️ En la nube está cargada ${sucRem}, pero tienes seleccionada ${sucSel}. Selecciona ${sucRem} para unirte.`;
       return;
     }
-    sesionPistoleo = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucRem) ? consolidarSesionesInventarioTotal(sesionPistoleo, data.sesionVivo, true) : consolidarSesionesInventarioTotal(null, data.sesionVivo);
-    guardarSesionPistoleoLocal();
+    // Las marcas de deshacer pertenecen a la sede recuperada, no a la anterior.
+    sesionPistoleo=local;
+    restaurarMarcasSesion92_();
+    sesionPistoleo=consolidarSesionesInventarioTotal(local,data.sesionVivo,true);
+    seleccionarTiendaEnDropdown(sucRem);
+    if(!await guardarSesionPistoleoLocal())throw Error('Respaldo local no confirmado');
     restaurarUIPistoleo();
     if (typeof poblarSucursales === 'function') poblarSucursales();
     msg.innerText = `✅ Conectado y cruzado en ${sesionPistoleo.sucursal} (${sesionPistoleo.items.length} refs).`;
     enfocarPistola();
-  } catch (e) { msg.innerText = '⚠️ Error de conexión al sincronizar en vivo.'; }
+  } catch (e) { HTC.Storage.fail(e); msg.innerText = '⚠️ No se confirmó la recuperación: '+e.message; }
 }
 
 function enviarDisparoEnVivo(payload) {
@@ -589,7 +637,7 @@ function enviarDisparoEnVivo(payload) {
 
 function fusionarProgresoEnVivo(remoto) {
   if (!sesionPistoleo || !remoto || normSuc(remoto.sucursal) !== normSuc(sesionPistoleo.sucursal)) return;
-  const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado, i.precioVenta, i.versionPrecio, i.ivaMaestro, i.fuentePrecio, i.precioLike]), sobrantes: s.sobrantes, cruces: s.cruces });
+  const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.fisicoPorAuditor, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado, i.precioVenta, i.versionPrecio, i.ivaMaestro, i.fuentePrecio, i.precioLike]), sobrantes: s.sobrantes, cruces: s.cruces });
   const antes = firma(sesionPistoleo);
   const diasAntes=MIN_DIAS_COMITE;
   sesionPistoleo = consolidarSesionesInventarioTotal(sesionPistoleo, remoto, true);
@@ -761,6 +809,12 @@ function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
 
   const codNorm = normalizarClavePistoleo(item.codigo);
   const serialDisparado = (lecturaNorm !== codNorm && lecturaSinPar !== codNorm) ? lecturaNorm : '';
+  if (item.serialesTeoricos?.length && !serialDisparado) {
+    reproducirBeep('ALERTA');
+    alerta.className = 'alert alert-warning small fw-bold mb-0 py-2 rounded-3';
+    alerta.textContent = 'Este producto requiere su serial individual. Escanea el serial o selecciona el serial fisico verificado.';
+    return;
+  }
   if (serialDisparado) serialesDeshechosLocal.delete(`${codNorm}|${serialDisparado}`);
   if (ajustesDeshacerPorPlu[codNorm] > 0) ajustesDeshacerPorPlu[codNorm] = Math.max(0, ajustesDeshacerPorPlu[codNorm] - 1);
   guardarEstadoDeshacerLocal();
@@ -887,6 +941,7 @@ function deshacerPistoleoCodigo(codigo, serialOpcional = '') {
     const idx = serialOpcional ? item.serialesEscaneados.findIndex(s => normalizarClavePistoleo(s) === normalizarClavePistoleo(serialOpcional)) : item.serialesEscaneados.length - 1;
     if (idx >= 0) serialQuitado = item.serialesEscaneados.splice(idx, 1)[0];
   }
+  if(item.serialesTeoricos?.length&&!serialQuitado)return;
   if (serialQuitado) {
     const sNorm = normalizarClavePistoleo(serialQuitado);
     serialesDeshechosLocal.add(`${codNorm}|${sNorm}`);
@@ -910,7 +965,7 @@ function quitarSerialEspecifico(codigoPlu, serialQuitar) {
   if (!sesionPistoleo) return;
   const codNorm = normalizarClavePistoleo(codigoPlu), serNorm = normalizarClavePistoleo(serialQuitar);
   const item = (sesionPistoleo.items || []).find(it => normalizarClavePistoleo(it.codigo) === codNorm);
-  if (!item || !confirm(`¿Desea quitar el serial ${serialQuitar} del inventario ya realizado?`)) return;
+  if (!item || !(item.serialesEscaneados||[]).some(s=>normalizarClavePistoleo(s)===serNorm) || !confirm(`¿Desea quitar el serial ${serialQuitar} del inventario ya realizado?`)) return;
 
   item.serialesEscaneados = (item.serialesEscaneados || []).filter(s => normalizarClavePistoleo(s) !== serNorm);
   item.serialesBaja = (item.serialesBaja || []).filter(s => normalizarClavePistoleo(s) !== serNorm);
@@ -1395,12 +1450,30 @@ function exportarActaPistoleoExcelXLSX() {
   catch (e) { console.error(e); alert('No se pudo generar el reporte: ' + e.message); }
 }
 
+function firmaConteoCierre92_(s) {
+  const norm=x=>String(x??'').trim().toUpperCase();
+  const seriales=a=>(a||[]).map(norm).sort();
+  const orden=a=>a.map(x=>JSON.stringify(x)).sort();
+  return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
+}
+
 async function cerrarYEnviarAuditoriaTienda() {
   if (!sesionPistoleo) return;
   const btn = document.getElementById('btnCerrarTiendaSync'), msg = document.getElementById('msgCierrePistoleo');
   btn.disabled = true; msg.innerText = 'Sincronizando y guardando cierre en Sheets...';
   const suc = normSuc(sesionPistoleo.sucursal);
-  try { if (!await HTC.Storage.procesarCola() || (await HTC.Storage.pendientes()).length) throw Error("Hay movimientos pendientes"); const dPre = await (await apiFetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json(); if (!dPre.ok || !dPre.sesionVivo) throw Error("Sesión remota no confirmada"); if (normSuc(dPre.sesionVivo.sucursal) === suc) fusionarProgresoEnVivo(dPre.sesionVivo); } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
+  let respaldo, identidad, carril;
+  try {
+    identidad=HTC.GoogleAuth.usuario()?.sub; carril=obtenerAuditorActivoPistoleo();
+    if(!await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado");
+    if (!await HTC.Storage.procesarCola() || (await HTC.Storage.pendientes()).length) throw Error("Hay movimientos pendientes");
+    if(!await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado");
+    respaldo=JSON.parse(JSON.stringify(sesionPistoleo));
+    const dPre = await (await apiFetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json();
+    if (!dPre.ok || !dPre.sesionVivo || normSuc(dPre.sesionVivo.sucursal)!==suc) throw Error("Sesión remota no confirmada");
+    if(firmaConteoCierre92_(respaldo)!==firmaConteoCierre92_(dPre.sesionVivo))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
+    if(HTC.GoogleAuth.usuario()?.sub!==identidad||obtenerAuditorActivoPistoleo()!==carril||JSON.stringify(sesionPistoleo)!==JSON.stringify(respaldo))throw Error('El inventario cambió durante la verificación');
+  } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
 
   const faltantes = sesionPistoleo.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica).map(it => ({
     codigo: it.codigo, descripcion: it.descripcion, familia: it.familia || '', categoria: it.categoria || '',
@@ -1413,10 +1486,14 @@ async function cerrarYEnviarAuditoriaTienda() {
     .flatMap(it => dividirLotesComitePorSerialBaja(it));
 
   try {
-    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'guardar_auditoria_pistoleo', sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', auditor: obtenerAuditorActivoPistoleo(), faltantes, sobrantes: sesionPistoleo.sobrantes, lotesComite }) })).json();
-    msg.innerText = res.ok ? `✅ ¡Cierre guardado! Faltantes: ${res.faltantesGuardados} · Sobrantes: ${res.sobrantesGuardados} · Comité/Baja: ${res.insertadosComite}` : '⚠️ Error: ' + (res.error || 'Intenta nuevamente');
-    if (res.ok) cargarDatos();
-  } catch (e) { msg.innerText = '⚠️ Error de red al enviar el cierre.'; }
+    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'guardar_auditoria_pistoleo', sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', auditor: carril, modoCierre92: soloObsolescenciaActivo?"OBSOLESCENCIA":"TOTAL", respaldoCompleto92: respaldo, faltantes, sobrantes: respaldo.sobrantes, lotesComite }) })).json();
+    if(!res.ok||res.cierreConfirmado92!==true||! /^[a-f0-9]{64}$/.test(res.huellaCierre92||'')||res.faltantesGuardados!==faltantes.length||res.sobrantesGuardados!==respaldo.sobrantes.length||res.insertadosComite!==lotesComite.length)throw Error(res.error||'Servidor no devolvió comprobante completo');
+    if(HTC.GoogleAuth.usuario()?.sub!==identidad||obtenerAuditorActivoPistoleo()!==carril||JSON.stringify(sesionPistoleo)!==JSON.stringify(respaldo))throw Error('Cierre remoto confirmado, pero el inventario local cambió; se conserva el respaldo activo');
+    if(!await HTC.Storage.marcarCierreConfirmado(suc,respaldo,res.huellaCierre92))throw Error('Cierre remoto confirmado; no se pudo marcar respaldo local');
+    msg.innerText = `✅ Cierre guardado y respaldo verificado. Faltantes: ${res.faltantesGuardados} · Sobrantes: ${res.sobrantesGuardados} · Comité/Baja: ${res.insertadosComite}`;
+    HTC.Auth.verificarRespaldosRecuperables();
+    cargarDatos();
+  } catch (e) { msg.innerText = '⚠️ Cierre no confirmado localmente: '+e.message+'. Se conserva el respaldo.'; }
   finally { btn.disabled = false; }
 }
 

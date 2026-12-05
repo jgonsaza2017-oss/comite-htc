@@ -164,7 +164,7 @@ HTC.Auth = (() => {
     const contenedor = document.getElementById('alertaRecuperacionLocal');
     if (!contenedor || !window.HTC?.Storage || !HTC.GoogleAuth.approved() || !HTC.GoogleAuth.usuario().role.startsWith("AUDITOR_")) return;
     const sesiones = await HTC.Storage.listarSesionesLocales();
-    const activas = sesiones.filter(s => s && s.sesion && Array.isArray(s.sesion.items) && s.sesion.items.length > 0 && TIENDAS_BOGOTA.includes(String(s.sucursal).trim().toUpperCase()));
+    const activas = sesiones.filter(s => s && !s.cierreConfirmado92 && s.sesion && Array.isArray(s.sesion.items) && s.sesion.items.length > 0 && TIENDAS_BOGOTA.includes(String(s.sucursal).trim().toUpperCase()));
     if (!activas.length) {
       contenedor.innerHTML = '';
       return;
@@ -195,6 +195,7 @@ HTC.Auth = (() => {
     if (!HTC.GoogleAuth.canUse(HTC.Auth.getUsuarioActual()?.carril)) return;
     if (sesion && typeof sesionPistoleo !== 'undefined') {
       sesionPistoleo = sesion;
+      if(typeof restaurarMarcasSesion92_==='function')restaurarMarcasSesion92_();
       if (typeof restaurarUIPistoleo === 'function') restaurarUIPistoleo();
     }
   }

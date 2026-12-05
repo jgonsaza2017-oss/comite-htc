@@ -236,7 +236,7 @@ async function cambiarVistaPestana(nombre) {
   if (nombre !== 'pistoleo' && typeof detenerEscanerCamara === 'function') detenerEscanerCamara();
   if (nombre === 'comite' && typeof renderComite === 'function') renderComite();
   if (nombre === 'fotos' && typeof renderTablaFotos === 'function') renderTablaFotos();
-  if (nombre === 'pistoleo' && typeof inicializarModuloPistoleo === 'function') inicializarModuloPistoleo();
+  if (nombre === 'pistoleo' && typeof inicializarModuloPistoleo === 'function') await inicializarModuloPistoleo();
   if (nombre === 'panel' && typeof renderDashboard === 'function') renderDashboard();
   if (nombre === 'regional' && typeof inicializarModuloRegional === 'function') inicializarModuloRegional();
 

@@ -51,6 +51,8 @@ function hteAuthorized_(ss,u,d) {
   if(['usuarios_listar','usuarios_actualizar'].includes(accion)){if(!admin)throw Error('Solo administrador');return;}
   if(['precios_leer','precios_historial'].includes(accion))return;
   if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
+  if(accion==='diagnostico_conteo92'){if(!admin)throw Error('Solo administrador');sede(d.sucursal);return;}
+  if(accion==='recuperar_atalayas2_prueba92'){if(!admin || d.sucursal!=='ATALAYAS 2' || rawLane!=='AUDITOR 1')throw Error('Recuperacion no autorizada');return;}
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='decision_definitiva'){if(!admin && !(u.role==='CONSULTA' && u.definitiva===true))throw Error('Sin permiso de decisión definitiva');return;}
   if(accion==='votar') {if(aud || u.role==='CONSULTA' || u.voto===false || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
@@ -66,18 +68,21 @@ function hteAuthorized_(ss,u,d) {
     sede(d.sucursal);
     if(accion==='guardar_cruces_tienda'){const expected=carril==='AUDITOR 1'?'JOHAN':'OSCAR';if(![expected,carril].includes(String(d.auditor||'').toUpperCase().replace('_',' ')))throw Error('Auditor no autorizado');d.auditor=expected;}
     else if(String(d.auditor||'').replace('_',' ')!==carril)throw Error('Carril no autorizado');
-    // Impedir que un cierre de prueba escriba fotografías en Drive o falle después de escribir faltantes.
-    if(accion==='guardar_auditoria_pistoleo' && (d.lotesComite||[]).some(x=>x.foto1||x.foto2))throw Error('Cierre con fotos no habilitado en AUTH de prueba');
+    // Las evidencias del cierre se verifican bajo el bloqueo antes de escribir inventario.
     return;
   }
   throw Error('Acción no habilitada en entorno AUTH de prueba');
 }
 function doPost(e) {
+  let etapaDiag92="ENTORNO", adminDiag92=false;
   try {
     const ss=hteTestSS_();
     const d=JSON.parse(e.postData.contents);
+    etapaDiag92="IDENTIDAD";
     const identity=hteIdentity_(d.idToken);delete d.idToken;
     const u=hteUser_(ss,identity,d.accion==='auth_info');
+    adminDiag92=d.accion==='diagnostico_conteo92' && u?.status==='APROBADO' && u.role==='AUDITOR_1' && u.email===HTE_ADMIN_EMAIL;
+    etapaDiag92='AUTORIZACION';
     if(d.accion==='auth_info'||d.accion==='auth_renew')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
@@ -88,12 +93,14 @@ function doPost(e) {
     if(d.accion==='precios_publicar')return responderJSON_(preciosPublicar92_(ss,d,u.email));
     if(d.accion==='decision_definitiva')return responderJSON_(registrarDefinitiva92_(ss,d,u.email));
     if(d.accion==='votar')return responderJSON_(registrarVotoComite_(ss,d,u.email));
+    if(d.accion==='diagnostico_conteo92'){etapaDiag92='LECTURA_CARRILES';return responderJSON_(diagnosticoConteo92_(ss,d));}
+    if(d.accion==='recuperar_atalayas2_prueba92')return responderJSON_(recuperarAtalayas2Prueba92_(ss,d,u.email));
     if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}},u);
     if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
     }
     return ejecutarOperacionAuth_({postData:{contents:JSON.stringify(d)}});
-  }catch(err){if(err.message==='AUTH_CREDENTIAL')return responderJSON_({ok:false,version:92,code:'AUTH_CREDENTIAL',error:'Renovación de credencial requerida.'});return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
+  }catch(err){if(err.message==='AUTH_CREDENTIAL')return responderJSON_({ok:false,version:92,code:'AUTH_CREDENTIAL',error:'Renovación de credencial requerida.'});if(adminDiag92)return responderJSON_({ok:false,version:92,code:'DIAG_'+etapaDiag92,error:'No se pudo completar el diagnóstico de solo lectura.'});return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
 }
 // Sin carpeta alternativa: las fotos de prueba nunca usan producción.
 const NOMBRE_HOJA_COMITE = 'Comite_Decisiones';
@@ -159,9 +166,11 @@ function ejecutarOperacionAuth_(e) {
     return responderJSON_({ ok: false, error: 'Acción no reconocida: ' + accion });
   } catch (err) {
   const mensaje = String(err && err.message || '');
-  let diagnostico = 'ERROR_INTERNO';
+  let diagnostico = diagnosticoSync92_(mensaje);
 
-  if (/Producto no contado/i.test(mensaje)) {
+  if (mensaje==='CIERRE_FOTO_NO_VERIFICADA') {
+    diagnostico = 'CIERRE_FOTO_NO_VERIFICADA';
+  } else if (/Producto no contado/i.test(mensaje)) {
     diagnostico = 'PRODUCTO_NO_SINCRONIZADO';
   } else if (/permission|permiso|authorization|autoriza|scope/i.test(mensaje)) {
     diagnostico = 'ERROR_PERMISOS';
@@ -181,6 +190,12 @@ function ejecutarOperacionAuth_(e) {
 }
 }
 
+function diagnosticoSync92_(mensaje) {
+  const m=String(mensaje||'');
+  const reglas=[[/No hay sesión de esta sede/i,'SIN_SESION_REMOTA'],[/Serial no pertenece al carril/i,'SERIAL_NO_PERTENECE'],[/PLU no existe/i,'PLU_NO_EXISTE'],[/Serial obligatorio/i,'SERIAL_OBLIGATORIO'],[/Serial fuera del teorico/i,'SERIAL_FUERA_TEORICO'],[/Conteo completo/i,'CONTEO_COMPLETO'],[/Conteo serializado inconsistente/i,'CONTEO_INCONSISTENTE'],[/No hay unidad para deshacer/i,'SIN_UNIDAD_DESHACER'],[/Tipo de evento no reconocido/i,'TIPO_EVENTO_INVALIDO'],[/lock|bloqueo|timeout/i,'BLOQUEO_TEMPORAL'],[/cuota|quota|too many|limit exceeded/i,'CUOTA_SERVICIO']];
+  return reglas.find(r=>r[0].test(m))?.[1]||'ERROR_INTERNO';
+}
+
 function responderJSON_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -193,6 +208,8 @@ function registrarBitacoraPistoleo_(ss, r) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
+    const anulacion=confirmarBitacoraAnuladaPrueba92_(ss,r);
+    if(anulacion)return anulacion;
     let sh = ss.getSheetByName('BITACORA_PISTOLEO');
     if (!sh) {
       sh = ss.insertSheet('BITACORA_PISTOLEO');
@@ -637,6 +654,101 @@ function guardarFotoDriveYHoja_(ss, data) {
 
 // ==================== CIERRE DE AUDITORÍA DE PISTOLEO ====================
 
+function firmaConteoCierre92_(s) {
+  const norm=x=>String(x??'').trim().toUpperCase();
+  const seriales=a=>(a||[]).map(norm).sort();
+  const orden=a=>a.map(x=>JSON.stringify(x)).sort();
+  return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
+}
+function huellaCierre92_(raw) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,raw,Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');
+}
+// Validar evidencia existente; nunca subir fotos nuevas durante el cierre.
+function validarFotosCierre92_(ss,data,sucursal,vivo) {
+  const error=()=>{throw Error('CIERRE_FOTO_NO_VERIFICADA');};
+  const locales=data.respaldoCompleto92.items||[], remotos=vivo.items||[];
+  const referencias=[];
+  for(const i of locales){
+    const r=remotos.find(x=>String(x.codigo)===String(i.codigo));
+    for(const n of [1,2]){
+      const campo='foto'+n, a=String(i[campo]||''), b=String(r?.[campo]||'');
+      if(a!==b)error();
+      if(a){const id=idFotoVivo92_(a);if(!id)error();referencias.push({id,codigo:String(i.codigo),n});}
+    }
+  }
+  for(const l of data.lotesComite){
+    const i=locales.find(x=>String(x.codigo)===String(l.codigo));
+    for(const n of [1,2]){const a=String(l['foto'+n]||'');if(a&&(!i||a!==String(i['foto'+n]||'')||!idFotoVivo92_(a)))error();}
+  }
+  if(!referencias.length)return;
+  try{
+    if(hteTestSS_().getId()!==ss.getId())error();
+    const folderId=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
+    if(folderId!=='17wfppk_zKqD6yPTAJfRAQzIwnBCwIjA-')error();
+    const folder=DriveApp.getFolderById(folderId);
+    if(folder.getName()!=='HTE_AUTH_FOTOS_PRUEBAS'||folder.getSharingAccess()!==DriveApp.Access.PRIVATE)error();
+    for(const {id,codigo,n} of referencias){
+      const f=DriveApp.getFileById(id), padres=f.getParents();let pertenece=false;
+      while(padres.hasNext())if(padres.next().getId()===folderId)pertenece=true;
+      const prefijo=(sucursal+'_'+codigo+'_F'+n+'_').replace(/[^a-zA-Z0-9_.-]/g,'_');
+      if(!pertenece||!f.getName().startsWith(prefijo)||f.isTrashed()||f.getMimeType()!=='image/jpeg'||f.getSize()>1050000||f.getSharingAccess()!==DriveApp.Access.PRIVATE)error();
+    }
+  }catch(e){error();}
+}
+function prepararCierreSeguro92_(ss,data,sucursal,auditor) {
+  const snap=data.respaldoCompleto92;
+  if(!snap || String(snap.sucursal||'').trim().toUpperCase()!==sucursal || !Array.isArray(snap.items) || !snap.items.length || carril92_(snap.auditor)!==carril92_(auditor))throw Error('Respaldo completo y carril requeridos');
+  if(!Array.isArray(data.faltantes)||!Array.isArray(data.sobrantes)||!Array.isArray(data.lotesComite))throw Error('Cierre incompleto');
+  const raw=JSON.stringify({sucursal,auditor,razonSocial:data.razonSocial||'',modo:data.modoCierre92||'',respaldo:snap,faltantes:data.faltantes,sobrantes:data.sobrantes,lotesComite:data.lotesComite});
+  if(raw.length>4000000)throw Error('Respaldo demasiado grande; cierre detenido');
+  const digest=huellaCierre92_(raw);
+  let sh=ss.getSheetByName('CIERRES_SEGUROS_92');
+  if(!sh){sh=ss.insertSheet('CIERRES_SEGUROS_92');sh.appendRow(['Sucursal','Carril','Huella','Estado','Fecha','Partes','Resultado']);}
+  const n=sh.getLastRow();
+  const rows=n>1?sh.getRange(2,1,n-1,7).getValues():[];
+  const prev=rows.find(r=>r[0]===sucursal);
+  let arch=ss.getSheetByName('RESPALDOS_CIERRE_92');
+  if(prev){
+    if(prev[2]!==digest||prev[3]!=='CONFIRMADO')throw Error('Existe cierre previo o incompleto para esta sede; requiere revisión administrativa');
+    const registro=JSON.parse(String(prev[6]||'{}'));
+    if(!arch||!verificarArchivoCierre92_(arch,Number(registro.archivoFila),Number(prev[5]),digest,raw))throw Error('Respaldo remoto previo no verificable');
+    return {previo:registro};
+  }
+  const vivo=obtenerSesionPistoleoVivo_(ss,sucursal);
+  if(!vivo||!vivo.mitadesCargadas?.includes(auditor)||firmaConteoCierre92_(vivo)!==firmaConteoCierre92_(snap))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
+  validarFotosCierre92_(ss,data,sucursal,vivo);
+  // El modelo vigente todavía no separa lotes históricos ni auditorías recurrentes.
+  const existentes=leerComite_(ss);
+  const cods=data.lotesComite.map(x=>String(x.codigo||'').trim());
+  if(new Set(cods).size!==cods.length||existentes.some(x=>String(x.sucursal).trim().toUpperCase()===sucursal&&cods.includes(String(x.codigo).trim())))throw Error('Lotes duplicados o históricos: cierre detenido para no sobrescribir decisiones');
+  if(!arch){arch=ss.insertSheet('RESPALDOS_CIERRE_92');arch.appendRow(['Huella','Parte','Contenido JSON']);}
+  const partes=[];for(let i=0;i<raw.length;i+=40000)partes.push([digest,partes.length+1,'J:'+raw.slice(i,i+40000)]);
+  const fila=n+1, archivoFila=arch.getLastRow()+1;
+  // Registrar intención antes de escribir: un fallo parcial nunca se reintenta a ciegas.
+  sh.getRange(fila,1,1,7).setValues([[sucursal,auditor,digest,'PENDIENTE',new Date(),partes.length,JSON.stringify({archivoFila})]]);
+  SpreadsheetApp.flush();
+  arch.getRange(archivoFila,1,partes.length,3).setValues(partes);
+  SpreadsheetApp.flush();
+  if(!verificarArchivoCierre92_(arch,archivoFila,partes.length,digest,raw))throw Error('No se verificó el respaldo remoto');
+  return {sh,fila,digest,archivoFila};
+}
+function verificarArchivoCierre92_(arch,fila,n,digest,raw) {
+  if(!Number.isInteger(fila)||fila<2||!Number.isInteger(n)||n<1||n>100)return false;
+  const rows=arch.getRange(fila,1,n,3).getValues();
+  return rows.every((r,i)=>r[0]===digest&&Number(r[1])===i+1&&String(r[2]).startsWith('J:'))&&rows.map(r=>String(r[2]).slice(2)).join('')===raw;
+}
+function confirmarCierreSeguro92_(c,result) {
+  const receipt={...result,cierreConfirmado92:true,huellaCierre92:c.digest,archivoFila:c.archivoFila};
+  SpreadsheetApp.flush();
+  const original=c.sh.getRange(c.fila,1,1,7).getValues()[0];
+  original[3]='CONFIRMADO'; original[6]=JSON.stringify(receipt);
+  c.sh.getRange(c.fila,1,1,7).setValues([original]);
+  SpreadsheetApp.flush();
+  const row=c.sh.getRange(c.fila,1,1,7).getValues()[0];
+  if(row[3]!=='CONFIRMADO'||row[6]!==JSON.stringify(receipt))throw Error('Comprobante no confirmado');
+  return receipt;
+}
+
 function guardarCierrePistoleo_(ss, data) {
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
@@ -645,8 +757,11 @@ function guardarCierrePistoleo_(ss, data) {
     const sucursal = String(data.sucursal || 'TIENDA').trim().toUpperCase();
     const auditor = String(data.auditor || 'AUDITOR 1').trim().toUpperCase();
     const razonSocial = String(data.razonSocial || '').trim().toUpperCase();
+    const cierre=prepararCierreSeguro92_(ss,data,sucursal,auditor);
+    if(cierre.previo)return cierre.previo;
 
     const shFalt = obtenerHojaFaltantes_(ss);
+    const verificarFilas=[];
     const faltantes = data.faltantes || [];
     if (faltantes.length > 0) {
       const filasFalt = faltantes.map(f => [
@@ -656,7 +771,8 @@ function guardarCierrePistoleo_(ss, data) {
         Number(f.costoUnit || 0), Number(f.valorCobro || 0),
         String(f.familia || ''), String(f.categoria || '')
       ]);
-      shFalt.getRange(shFalt.getLastRow() + 1, 1, filasFalt.length, 13).setValues(filasFalt);
+      const rango=shFalt.getRange(shFalt.getLastRow() + 1, 1, filasFalt.length, 13);
+      rango.setValues(filasFalt); verificarFilas.push([rango,filasFalt]);
     }
 
     const shSob = obtenerHojaSobrantes_(ss);
@@ -667,7 +783,8 @@ function guardarCierrePistoleo_(ss, data) {
         String(s.codigo || ''), String(s.descripcion || ''), String(s.serial || ''),
         Number(s.sobrante || 1), Number(s.costoUnit || 0), Number(s.valorSobrante || 0)
       ]);
-      shSob.getRange(shSob.getLastRow() + 1, 1, filasSob.length, 9).setValues(filasSob);
+      const rango=shSob.getRange(shSob.getLastRow() + 1, 1, filasSob.length, 9);
+      rango.setValues(filasSob); verificarFilas.push([rango,filasSob]);
     }
 
     const shCom = obtenerHojaComite_(ss);
@@ -679,12 +796,8 @@ function guardarCierrePistoleo_(ss, data) {
     const nuevasFilasComite = [];
 
     lotesComite.forEach(l => {
-      const urlF1 = l.foto1 && l.foto1.startsWith('data:image')
-        ? subirBase64ADrive_(l.foto1, `${sucursal}_${l.codigo}_F1_${Date.now()}.jpg`)
-        : convertirLinkFoto_(l.foto1 || '');
-      const urlF2 = l.foto2 && l.foto2.startsWith('data:image')
-        ? subirBase64ADrive_(l.foto2, `${sucursal}_${l.codigo}_F2_${Date.now()}.jpg`)
-        : convertirLinkFoto_(l.foto2 || '');
+      const urlF1 = convertirLinkFoto_(l.foto1 || '');
+      const urlF2 = convertirLinkFoto_(l.foto2 || '');
 
       const previo = existentes.find(x => x.sucursal === sucursal && x.codigo === String(l.codigo).trim());
       if (previo) {
@@ -723,15 +836,19 @@ function guardarCierrePistoleo_(ss, data) {
     });
 
     if (nuevasFilasComite.length > 0) {
-      shCom.getRange(shCom.getLastRow() + 1, 1, nuevasFilasComite.length, maxCol).setValues(nuevasFilasComite);
+      const rango=shCom.getRange(shCom.getLastRow() + 1, 1, nuevasFilasComite.length, maxCol);
+      rango.setValues(nuevasFilasComite); verificarFilas.push([rango,nuevasFilasComite]);
     }
 
-    return {
+    SpreadsheetApp.flush();
+    const comparable=v=>v instanceof Date?String(v.getTime()):String(v??'');
+    for(const [rango,esperadas] of verificarFilas){const leidas=rango.getValues();if(leidas.length!==esperadas.length||esperadas.some((r,i)=>r.some((v,j)=>comparable(v)!==comparable(leidas[i][j]))))throw Error('No se verificaron las filas del cierre');}
+    return confirmarCierreSeguro92_(cierre,{
       ok: true,
       faltantesGuardados: faltantes.length,
       sobrantesGuardados: sobrantes.length,
       insertadosComite: insertadosComite
-    };
+    });
   } finally {
     lock.releaseLock();
   }
@@ -936,7 +1053,7 @@ function guardarSesionPistoleoVivo_(ss,sesion) {
   try {
     const sh=obtenerHojaSesionVivo_(ss), suc=String(sesion.sucursal).trim().toUpperCase(), fila=filaSesion92_(sh,suc,true), lane=carril92_(sesion.auditor), m=leerSesion92_(sh,fila);
     let cambio = false;
-    if(!m[lane]) {fijarPreciosImportacion92_(ss,sesion,m[1-lane]);m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
+    if(!m[lane]) {for(const i of sesion.items||[])validarConteoSerial92_(i);fijarPreciosImportacion92_(ss,sesion,m[1-lane]);m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
     for (const mitad of m) {
       if (mitad && String(mitad.razonSocial || '').trim().toUpperCase() === String(sesion.razonSocial || '').trim().toUpperCase()) {
         if (completarCostos92_(mitad, sesion)) cambio=true;
@@ -951,6 +1068,81 @@ function obtenerSesionPistoleoVivo_(ss,sucursal) {
   const sh=obtenerHojaSesionVivo_(ss),fila=filaSesion92_(sh,String(sucursal).trim().toUpperCase(),false);
   return unificarDosMitades_(...leerSesion92_(sh,fila));
 }
+// Recovery of the confirmed fictitious incident only. Remove this endpoint before production.
+const HTE_REC_ATA_IDS92 = ["b9facce4-cbdd-41ef-9ba9-c2d90338de93", "fa3ac5bb-68f2-4d1d-b74d-331fe3862eed", "45133dd2-283c-475a-a608-1b2b8c7d603b", "d9a6391f-6641-4f22-9079-e00d4105d39d"];
+function validarConteoSerial92_(i){
+  const norm=v=>String(v||'').trim().toUpperCase();
+  const teo=(i.serialesTeoricos||[]).map(norm), esc=(i.serialesEscaneados||[]).map(norm);
+  if(!teo.length)return;
+  if(new Set(teo).size!==teo.length || teo.some(v=>!v) || new Set(esc).size!==esc.length || esc.some(v=>!teo.includes(v)) || Number(i.cantTeorica)!==teo.length || Number(i.cantFisica)!==esc.length)throw Error('Conteo serializado inconsistente');
+}
+function recuperarAtalayas2Prueba92_(ss,d,actor){
+  const fail=code=>({ok:false,code,error:'Recuperacion de prueba detenida: '+code});
+  const ids=HTE_REC_ATA_IDS92, sede='ATALAYAS 2';
+  if(ss.getName()!=='HTE_AUTH_DATOS_FICTICIOS'||actor!==HTE_ADMIN_EMAIL||d.sucursal!==sede||d.auditor!=='AUDITOR 1')return fail('ALCANCE');
+  const local=d.sesion;
+  const objetivos=[{codigo:'100329',descripcion:'PRUEBA V92 ADAPTADOR',teo:['V92TEST003'],esc:['V92TEST003']},{codigo:'101092',descripcion:'PRUEBA V92 CARGADOR',teo:['V92TEST001','V92TEST002'],esc:['V92TEST001']}];
+  const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const same=(a,b)=>Array.isArray(a)&&eq([...a].sort(),[...b].sort());
+  const item=(s,c)=>s.items.find(i=>String(i.codigo)===c);
+  const baseOK=s=>s&&s.sucursal===sede&&s.auditor==='AUDITOR 1'&&s.razonSocial==='HOGAR Y CREDITO'&&Array.isArray(s.items)&&s.items.length===2&&!(s.sobrantes||[]).length&&!(s.cruces||[]).length&&objetivos.every(o=>{const i=item(s,o.codigo);return i&&i.descripcion===o.descripcion&&Number(i.cantTeorica)===o.teo.length&&same(i.serialesTeoricos,o.teo);});
+  if(!baseOK(local)||!same(local.mitadesCargadas,['AUDITOR 1'])||!objetivos.every(o=>{const i=item(local,o.codigo);return Number(i.cantFisica)===o.esc.length&&same(i.serialesEscaneados,o.esc)&&!(i.serialesBaja||[]).length;}))return fail('RESPALDO_LOCAL_DISTINTO');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo'),fila=sh?filaSesion92_(sh,sede,false):0;
+    if(!fila)return fail('SIN_SESION');
+    const m=leerSesion92_(sh,fila), remoto=m[0];
+    if(!baseOK(remoto)||m[1])return fail('CARRILES_O_LIKE_DISTINTOS');
+    if(!objetivos.every(o=>{const a=item(local,o.codigo),b=item(remoto,o.codigo);return convertirLinkFoto_(a.foto1||'')===convertirLinkFoto_(b.foto1||'')&&convertirLinkFoto_(a.foto2||'')===convertirLinkFoto_(b.foto2||'');}))return fail('FOTOS_DISTINTAS');
+    if(!item(remoto,'101092').foto1||!item(remoto,'101092').foto2)return fail('FOTOS_NO_CONFIRMADAS');
+    const recibo=()=>({ok:true,recuperacion:'ATA2_INCIDENTE_20261204',eventos:remoto.reconciliacionPrueba92.eventos.map(e=>({id:e.body.eventId,resultado:e.resultado})),items:objetivos.map(o=>{const i=item(remoto,o.codigo);return {codigo:o.codigo,fisico:i.cantFisica,seriales:i.serialesEscaneados,foto1:!!i.foto1,foto2:!!i.foto2};})});
+    if(remoto.reconciliacionPrueba92){if(!objetivos.every(o=>{const i=item(remoto,o.codigo);return Number(i.cantFisica)===o.esc.length&&same(i.serialesEscaneados,o.esc);}))return fail('SESION_CAMBIO_TRAS_RECUPERACION');return recibo();}
+    const a=item(remoto,'101092'), b=item(remoto,'100329');
+    if(Number(a.cantFisica)!==2||!same(a.serialesEscaneados,[])||![0,1].includes(Number(b.cantFisica))||!(same(b.serialesEscaneados,[])||same(b.serialesEscaneados,['V92TEST003'])))return fail('ESTADO_REMOTO_CAMBIO');
+    const eventos=d.eventos;
+    if(!Array.isArray(eventos)||eventos.length!==4)return fail('COLA_DISTINTA');
+    const match=(r,n)=>{
+      const v=r?.body, esc=n===0||n===2, serial=n===0?'':'V92TEST001';
+      if(!v||v.eventId!==ids[n]||r.seq!==66+n)return false;
+      return esc?v.accion==='sync_disparo_vivo'&&v.sucursal===sede&&v.auditor==='AUDITOR 1'&&v.tipo==='ITEM_OK'&&v.codigo==='101092'&&v.serial===serial&&convertirLinkFoto_(v.foto1||'')===convertirLinkFoto_(a.foto1)&&convertirLinkFoto_(v.foto2||'')===convertirLinkFoto_(a.foto2):v.accion==='registrar_bitacora_pistoleo'&&v.registro?.sucursal===sede&&v.registro.carril==='AUDITOR_1'&&v.registro.codigo==='101092'&&v.registro.delta===1;
+    };
+    if(!eventos.every(match))return fail('EVENTOS_DISTINTOS');
+    if(ids.some(id=>(remoto.eventos92||[]).includes(id)))return fail('EVENTO_YA_APLICADO');
+    const bit=ss.getSheetByName('BITACORA_PISTOLEO');
+    if(bit&&[ids[1],ids[3]].some(id=>eventoExiste92_(bit,11,id)))return fail('BITACORA_YA_APLICADA');
+    // One write under lock: preserve original remote items, exact queued events and their dispositions.
+    remoto.reconciliacionPrueba92={id:'ATA2_INCIDENTE_20261204',fecha:new Date().toISOString(),actor,antes:JSON.parse(JSON.stringify(remoto.items)),eventos:eventos.map((e,n)=>({...e,resultado:['ANULADO_SIN_SERIAL','ANULADO_BITACORA_ASOCIADA','APLICADO_POR_RECUPERACION','PENDIENTE_BITACORA_NORMAL'][n]}))};
+    for(const o of objetivos){const i=item(remoto,o.codigo);i.cantFisica=o.esc.length;i.serialesEscaneados=[...o.esc];validarConteoSerial92_(i);}
+    remoto.eventos92=[...(remoto.eventos92||[]),ids[2]];
+    escribirSesion92_(sh,fila,sede,remoto,null);
+    const guardado=leerSesion92_(sh,fila);
+    if(!eq(guardado[0],remoto)||guardado[1])return fail('ESCRITURA_NO_VERIFICADA');
+    return recibo();
+  }finally{lock.releaseLock();}
+}
+function confirmarBitacoraAnuladaPrueba92_(ss,r){
+  if(r.eventId!==HTE_REC_ATA_IDS92[1])return null;
+  if(r.sucursal!=='ATALAYAS 2'||r.carril!=='AUDITOR_1'||String(r.codigo)!=='101092'||Number(r.delta)!==1)throw Error('Evento de prueba distinto');
+  const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo'),fila=sh?filaSesion92_(sh,'ATALAYAS 2',false):0;
+  const registro=fila&&leerSesion92_(sh,fila)[0]?.reconciliacionPrueba92;
+  if(!registro||!registro.eventos.some(e=>e.body.eventId===r.eventId&&e.resultado==='ANULADO_BITACORA_ASOCIADA'))throw Error('Bitacora pendiente de recuperacion');
+  return {ok:true,reconciliado:true,resultado:'ANULADO_BITACORA_ASOCIADA'};
+}
+function diagnosticoConteo92_(ss,d) {
+  const suc=String(d.sucursal||'').trim().toUpperCase(),codigo=String(d.codigo||'');
+  if(!/^[a-zA-Z0-9_-]{1,80}$/.test(codigo))return {ok:false,error:'PLU invalido'};
+  const ids=Array.isArray(d.eventIds)?d.eventIds.slice(0,30).map(String):[];
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try {
+    const hoja=ss.getSheetByName('Sesion_Pistoleo_Vivo');
+    const fila=hoja?filaSesion92_(hoja,suc,false):0;
+    if(!fila)return {ok:true,sucursal:suc,codigo,carriles:[]};
+    return {ok:true,sucursal:suc,codigo,carriles:leerSesion92_(hoja,fila).map((m,n)=>{
+      const it=m?.items?.find(i=>String(i.codigo)===codigo);
+      return {carril:n+1,existe:!!it,teorico:it?.cantTeorica??null,fisico:it?.cantFisica??null,serialesTeoricos:it?.serialesTeoricos||[],serialesEscaneados:it?.serialesEscaneados||[],foto1:!!it?.foto1,foto2:!!it?.foto2,eventos:ids.map(id=>{const e=m?.reconciliacionPrueba92?.eventos.find(x=>x.body.eventId===id);const bit=e?.resultado==='PENDIENTE_BITACORA_NORMAL'&&ss.getSheetByName('BITACORA_PISTOLEO');const bitOK=!!(bit&&eventoExiste92_(bit,11,id));return {id,aplicado:(m?.eventos92||[]).includes(id)||bitOK,...(e?{resultado:bitOK?'BITACORA_REGISTRADA':e.resultado}:{})};})};
+    })};
+  }finally{lock.releaseLock();}
+}
 function aplicarDisparoEnVivo_(ss,p) {
   if(!p.sucursal||!p.eventId)return {ok:false,error:'Falta sede o ID de evento; actualice a V92'};
   const lock=LockService.getScriptLock();lock.waitLock(10000);
@@ -959,6 +1151,8 @@ function aplicarDisparoEnVivo_(ss,p) {
     if(!fila||(!m[0]&&!m[1]))throw Error('No hay sesión de esta sede');
     if(!m[lane]) {const otro=m[1-lane];m[lane]=JSON.parse(JSON.stringify(otro));m[lane].auditor='AUDITOR '+(lane+1);m[lane].eventos92=[];m[lane].sobrantes=[];m[lane].cruces=[];m[lane].items.forEach(i=>{i.cantFisica=0;i.serialesEscaneados=[];i.foto1='';i.foto2='';});}
     const obj=m[lane],otro=m[1-lane];obj.eventos92=obj.eventos92||[];
+    const rec=obj.reconciliacionPrueba92?.eventos.find(e=>e.body.eventId===p.eventId);
+    if(rec){const b=rec.body;if(b.accion!=='sync_disparo_vivo'||b.sucursal!==p.sucursal||b.auditor!==p.auditor||b.tipo!==p.tipo||b.codigo!==p.codigo||b.serial!==p.serial)throw Error('Evento de prueba distinto');return {ok:true,reconciliado:true,resultado:rec.resultado};}
     if(obj.eventos92.includes(p.eventId))return {ok:true,duplicado:true,sesion:unificarDosMitades_(...m)};
     const it=obj.items.find(i=>String(i.codigo)===String(p.codigo||p.codigoFaltante));
     const err=msg=>{throw Error(msg);};
@@ -966,12 +1160,16 @@ function aplicarDisparoEnVivo_(ss,p) {
     const foto=i=>{if(p.foto1)i.foto1=convertirLinkFoto_(p.foto1);if(p.foto2)i.foto2=convertirLinkFoto_(p.foto2);};
     if(p.tipo==='ITEM_OK'){
       if(!it)err('PLU no existe en el carril');
+      const teoricos=(it.serialesTeoricos||[]).map(v=>String(v).trim().toUpperCase());
+      if(teoricos.length&&!serial)err('Serial obligatorio');
+      if(teoricos.length&&!teoricos.includes(serial))err('Serial fuera del teorico');
+      validarConteoSerial92_(it);
       const duplicado=serial&&m.some(z=>z?.items.some(i=>(i.serialesEscaneados||[]).some(v=>String(v).toUpperCase()===serial)));
       if(!duplicado){if(it.cantFisica>=it.cantTeorica)err('Conteo completo');it.cantFisica++;if(serial)it.serialesEscaneados.push(serial);}
       if(Number(it.dias)>=diasSesion92_(obj))it.fotoRequerida=true;
        if(p.estado)it.estado=p.estado;if(p.observacion)it.observacion=p.observacion;foto(it);
     } else if(p.tipo==='DESHACER_ITEM'){
-      if(!it)err('PLU no existe');if(serial){const idx=it.serialesEscaneados.indexOf(serial);if(idx<0)err('Serial no pertenece al carril');it.serialesEscaneados.splice(idx,1);}else if(it.cantFisica<=0)err('No hay unidad para deshacer');it.cantFisica=Math.max(0,it.cantFisica-1);
+      if(!it)err('PLU no existe');validarConteoSerial92_(it);if((it.serialesTeoricos||[]).length&&!serial)err('Serial obligatorio');if(serial){const idx=it.serialesEscaneados.indexOf(serial);if(idx<0)err('Serial no pertenece al carril');it.serialesEscaneados.splice(idx,1);}else if(it.cantFisica<=0)err('No hay unidad para deshacer');it.cantFisica=Math.max(0,it.cantFisica-1);
     } else if(p.tipo==='FOTO_ITEM'){if(!it)err('PLU no existe');foto(it);}
     else if(p.tipo==='SOBRANTE'){
       const ex=obj.sobrantes.find(i=>i.codigo===p.codigo&&String(i.serial||'')===String(p.serial||''));
