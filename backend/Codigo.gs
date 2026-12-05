@@ -36,6 +36,10 @@ function hteUser_(ss,identity,create) {
     const user={sub:identity.sub,email:identity.email,role:bootstrap?'AUDITOR_1':'',status:bootstrap?'APROBADO':'PENDIENTE'};
     const n=sh.getLastRow()+1;sh.getRange(n,1,1,4).setNumberFormat('@');
     sh.getRange(n,1,1,5).setValues([[user.sub,user.email,user.role,user.status,new Date()]]);
+    if(user.status==='PENDIENTE'){
+      SpreadsheetApp.flush();
+      try{avisarSolicitud92_(user);}catch(e){console.warn('Aviso de acceso no enviado; consultar campana administrativa');}
+    }
     return user;
   }finally{lock.releaseLock();}
 }
@@ -48,7 +52,7 @@ function hteAuthorized_(ss,u,d) {
   const carril=admin && ['AUDITOR 1','AUDITOR 2'].includes(rawLane) ? rawLane : u.role.replace('_',' ');
   const sede=(s)=>{if(!HTE_BOG.includes(String(s||'').trim().toUpperCase()))throw Error('Sede no autorizada');};
   const accion=d.accion;
-  if(['usuarios_listar','usuarios_actualizar'].includes(accion)){if(!admin)throw Error('Solo administrador');return;}
+  if(['usuarios_listar','usuarios_actualizar','usuarios_pendientes'].includes(accion)){if(!admin)throw Error('Solo administrador');return;}
   if(['precios_leer','precios_historial'].includes(accion))return;
   if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
   if(accion==='diagnostico_conteo92'){if(!admin)throw Error('Solo administrador');sede(d.sucursal);return;}
@@ -86,6 +90,7 @@ function doPost(e) {
     if(d.accion==='auth_info'||d.accion==='auth_renew')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
+    if(d.accion==='usuarios_pendientes')return responderJSON_({ok:true,total:usuariosListar92_(ss).filter(x=>x.status==='PENDIENTE').length});
     if(d.accion==='usuarios_listar')return responderJSON_({ok:true,usuarios:usuariosListar92_(ss)});
     if(d.accion==='usuarios_actualizar')return responderJSON_(usuariosActualizar92_(ss,d,u.email));
     if(d.accion==='precios_leer')return responderJSON_(preciosLeer92_(ss));
@@ -1371,15 +1376,16 @@ function usuariosListar92_(ss){
 }
 function usuariosActualizar92_(ss,d,actor){
   if(actor!==HTE_ADMIN_EMAIL)throw Error('Solo administrador');
-  if(!/^\d{1,40}$/.test(String(d.sub||''))||!['APROBADO','BLOQUEADO'].includes(d.status)||!HTE_ROLES.includes(d.role)||d.role==='AUDITOR_1')return {ok:false,error:'Perfil o estado inválido'};
+  if(!/^\d{1,40}$/.test(String(d.sub||''))||!['APROBADO','BLOQUEADO'].includes(d.status)||(!HTE_ROLES.includes(d.role)&&!(d.role===''&&d.status==='BLOQUEADO'))||d.role==='AUDITOR_1')return {ok:false,error:'Perfil o estado inválido'};
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try{
     const sh=ss.getSheetByName('USUARIOS_AUTH'),rows=usuariosListar92_(ss);
     const i=rows.findIndex(r=>r.sub===d.sub),prev=rows[i];
     if(!prev||rows.filter(r=>r.sub===d.sub).length!==1||prev.email===HTE_ADMIN_EMAIL||prev.role==='AUDITOR_1')return {ok:false,error:'Cuenta protegida o inexistente'};
     if(prev.role!==d.baseRole||prev.status!==d.baseStatus)return {ok:false,error:'La cuenta cambió; actualiza el listado'};
+    if(!d.role&&(prev.role||prev.status!=='PENDIENTE'))return {ok:false,error:'Rechazo sin perfil solo para solicitudes nuevas'};
     if(prev.role&&prev.role!==d.role)return {ok:false,error:'No se puede reasignar un perfil vinculado al historial'};
-    if(d.role!=='CONSULTA'&&rows.some(r=>r.sub!==d.sub&&r.role===d.role))return {ok:false,error:'Perfil ya vinculado a otra identidad'};
+    if(d.role&&d.role!=='CONSULTA'&&rows.some(r=>r.sub!==d.sub&&r.role===d.role))return {ok:false,error:'Perfil ya vinculado a otra identidad'};
     const nombre=d.nombre===undefined?prev.nombre:String(d.nombre).trim();
     if(nombre.length>120||/[\x00-\x1f]/.test(nombre)|| (d.role==='CONSULTA'&&!nombre))return {ok:false,error:'Nombre válido requerido para consulta'};
     if((d.nombre!==undefined||d.voto!==undefined||d.definitiva!==undefined||d.baseConfig!==undefined)&&d.baseConfig!==JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva}))return {ok:false,error:'Permisos cambiaron; actualiza el listado'};
@@ -1390,4 +1396,13 @@ function usuariosActualizar92_(ss,d,actor){
     sh.getRange(i+2,3,1,4).setValues([[d.role,d.status,registro,JSON.stringify(conf)]]);SpreadsheetApp.flush();
     return {ok:true};
   }finally{lock.releaseLock();}
+}
+
+// Aviso de mejor esfuerzo: solo al crear una identidad pendiente, nunca al reintentar auth_info.
+function avisarSolicitud92_(user){
+  const url=String(PropertiesService.getScriptProperties().getProperty('HTE_ADMIN_APP_URL')||'').trim();
+  const enlace=/^https:\/\/[a-z0-9.-]+(?::443)?(?:\/[a-zA-Z0-9_./-]*)?$/i.test(url)?url:'';
+  if(MailApp.getRemainingDailyQuota()<1)return false;
+  MailApp.sendEmail({to:HTE_ADMIN_EMAIL,subject:'[HTE V92 PRUEBAS] Nueva solicitud de acceso',body:'Cuenta Google verificada: '+user.email+'\nEstado: PENDIENTE\nIngresa con tu cuenta de administrador y revisa Administrar usuarios y accesos. No se autoriza desde el correo.'+(enlace?'\nAplicacion: '+enlace:'\nAbre la aplicacion de pruebas desde tu acceso habitual.')});
+  return true;
 }

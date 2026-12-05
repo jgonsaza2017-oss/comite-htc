@@ -24,6 +24,7 @@
         <p class="mb-0 small" style="opacity: 0.88;">Auditoría física en tiempo real, carriles paralelos sin pérdida de datos y decisión gerencial.</p>
       </div>
       <div id="accesosLaterales92" class="mt-4">
+      <button id="btnSolicitudesInicio92" type="button" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Usuarios.abrir()">🔔 Solicitudes de acceso: <span>?</span></button>
       <button id="btnUsuariosAuth" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Usuarios.abrir()">Administrar usuarios y accesos</button>
       <button id="btnMaestroPrecios" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Precios.abrir()">Maestro de precios e IVA</button>
       <div id="alertaRecuperacionLocal" class="mb-0"></div>
@@ -168,6 +169,7 @@
       <div class="d-flex flex-wrap align-items-center gap-2">
         <h5 class="fw-bold mb-0" style="letter-spacing: -0.3px;">HTE AuditPro</h5>
         <span class="badge bg-white text-dark fw-bold rounded-pill px-3 py-1" id="badgeRolUsuario" style="font-size: 0.7rem;">👤 Sin identificar</span>
+        <button id="btnSolicitudesApp92" type="button" class="btn btn-sm btn-light d-none" onclick="HTC.Usuarios.abrir()" aria-label="Solicitudes de acceso">🔔 Accesos <span>?</span></button>
         <button id="btnNotificaciones92" type="button" class="btn btn-sm btn-light d-none" onclick="abrirNotificaciones92()" aria-label="Notificaciones del comité">🔔 <span>0</span></button>
         <span id="estadoSincGlobal" class="badge bg-success rounded-pill px-2 py-1" style="font-size: 0.7rem;">⚪ Por verificar</span>
       </div>
@@ -286,7 +288,7 @@
 </dialog>
 <script src="js/maestro-precios.js?v=92p3"></script>
 <script src="js/auth-google.js?v=92p8"></script>
-<script src="js/usuarios-auth.js?v=92p7b1"></script>
+<script src="js/usuarios-auth.js?v=92p9b"></script>
 <script src="js/storage-blindado.js?v=92auth2"></script>
 <script src="js/roles-inicio.js?v=92p8"></script>
 <script src="js/core.js?v=92p7b1"></script>

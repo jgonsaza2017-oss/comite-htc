@@ -19,6 +19,7 @@ HTC.GoogleAuth=(()=>{
     el('alertaRecuperacionLocal')?.classList.toggle('d-none',!approved());
     el('btnUsuariosAuth')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     el('btnMaestroPrecios')?.classList.toggle('d-none',!approved()||user?.admin!==true);
+    HTC.Usuarios?.refrescar();
     if(!approved())return;
     const aud=user.role.startsWith('AUDITOR_'), admin=user.admin===true;
     const consulta=el('btnConsultaComite');if(consulta){consulta.classList.toggle('d-none',user.role!=='CONSULTA');consulta.disabled=user.role!=='CONSULTA';}
@@ -98,7 +99,7 @@ HTC.GoogleAuth=(()=>{
     if(!window.google?.accounts?.id)return status('No se cargó Google. Recarga.');
     google.accounts.id.initialize({client_id:CLIENT_ID,callback:recibirCredencial,auto_select:false,ux_mode:'popup'});
     for(const id of ['googleLoginButton','googleRenewInicio','googleRenewApp'])if(el(id))google.accounts.id.renderButton(el(id),{theme:'outline',size:'large',text:'continue_with',locale:'es'});
-    if(typeof setInterval==='function')setInterval(tick,30000);
+    if(typeof setInterval==='function')setInterval(()=>{tick();if(!document.hidden)HTC.Usuarios?.refrescar();},30000);
     window.addEventListener('online',tick);
   }
   async function cerrarSesion(){if(approved()&&window.HTC?.Storage){try{if((await HTC.Storage.pendientes()).length&&!confirm('Hay envíos pendientes en este dispositivo. Se conservarán localmente. ¿Salir?'))return;}catch(e){if(!confirm('No se pudo verificar el respaldo local. ¿Salir?'))return;}}token=null;user=null;window.google?.accounts?.id?.disableAutoSelect();location.reload();}

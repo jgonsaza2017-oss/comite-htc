@@ -29,3 +29,4 @@ ctx.d={sub:'444',role:'CONSULTA',status:'APROBADO',baseRole:'CONSULTA',baseStatu
 assert.equal(run('configUsuario92_("ORLANDO",\'{"voto":false}\').voto'),true);
 assert.equal(run('configUsuario92_("ANGELICA",\'{"voto":false}\').voto'),false);
 console.log('PASS múltiples consultas, permisos independientes, denegación operativa, conflictos de configuración y votos obligatorios protegidos');
+rows.push(['666','reject@example.invalid','','PENDIENTE','']);ctx.d={sub:'666',role:'',status:'BLOQUEADO',baseRole:'',baseStatus:'PENDIENTE',nombre:'',voto:false,definitiva:false,baseConfig};assert.equal(run('usuariosActualizar92_(ss,d,admin)').ok,true);assert.equal(rows.find(r=>r[0]==='666')[2],'');assert.equal(rows.find(r=>r[0]==='666')[3],'BLOQUEADO');
