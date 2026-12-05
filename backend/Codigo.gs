@@ -52,7 +52,7 @@ function hteAuthorized_(ss,u,d) {
   const carril=admin && ['AUDITOR 1','AUDITOR 2'].includes(rawLane) ? rawLane : u.role.replace('_',' ');
   const sede=(s)=>{if(!HTE_BOG.includes(String(s||'').trim().toUpperCase()))throw Error('Sede no autorizada');};
   const accion=d.accion;
-  if(['usuarios_listar','usuarios_actualizar','usuarios_pendientes'].includes(accion)){if(!admin)throw Error('Solo administrador');return;}
+  if(['usuarios_listar','usuarios_actualizar','usuarios_pendientes','salud_leer92','salud_alertar92'].includes(accion)){if(!admin)throw Error('Solo administrador');return;}
   if(['precios_leer','precios_historial'].includes(accion))return;
   if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
   if(accion==='diagnostico_conteo92'){if(!admin)throw Error('Solo administrador');sede(d.sucursal);return;}
@@ -90,6 +90,8 @@ function doPost(e) {
     if(d.accion==='auth_info'||d.accion==='auth_renew')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
+    if(d.accion==='salud_leer92')return responderJSON_(saludMedir92_(ss));
+    if(d.accion==='salud_alertar92'){const m=saludMedir92_(ss);try{return responderJSON_({...m,aviso:saludAvisar92_(ss,m)});}catch(e){return responderJSON_({...m,aviso:{enviado:false,motivo:'ERROR_ENVIO'}});}}
     if(d.accion==='usuarios_pendientes')return responderJSON_({ok:true,total:usuariosListar92_(ss).filter(x=>x.status==='PENDIENTE').length});
     if(d.accion==='usuarios_listar')return responderJSON_({ok:true,usuarios:usuariosListar92_(ss)});
     if(d.accion==='usuarios_actualizar')return responderJSON_(usuariosActualizar92_(ss,d,u.email));
@@ -1406,3 +1408,28 @@ function avisarSolicitud92_(user){
   MailApp.sendEmail({to:HTE_ADMIN_EMAIL,subject:'[HTE V92 PRUEBAS] Nueva solicitud de acceso',body:'Cuenta Google verificada: '+user.email+'\nEstado: PENDIENTE\nIngresa con tu cuenta de administrador y revisa Administrar usuarios y accesos. No se autoriza desde el correo.'+(enlace?'\nAplicacion: '+enlace:'\nAbre la aplicacion de pruebas desde tu acceso habitual.')});
   return true;
 }
+
+// 09-C: mediciones de prueba. No modifica inventarios ni lee contenido de fotografías.
+function nivelSalud92_(p){return !Number.isFinite(p)?'NO_DISPONIBLE':p>=95?'CRITICO':p>=85?'ALTO':p>=70?'PREVENTIVO':'NORMAL';}
+function saludMedir92_(ss){
+  const medir=fn=>{try{return {disponible:true,...fn()};}catch(e){return {disponible:false};}};
+  const capacidad=(usado,limite)=>{const porcentaje=limite>0?100*usado/limite:null;return {usado,limite,porcentaje,nivel:nivelSalud92_(porcentaje)};};
+  const hojas=medir(()=>{const lista=ss.getSheets().map(h=>({nombre:h.getName(),celdas:h.getMaxRows()*h.getMaxColumns(),filas:h.getLastRow()}));return {...capacidad(lista.reduce((a,h)=>a+h.celdas,0),10000000),hojas:lista};});
+  const correo=medir(()=>({restantes:MailApp.getRemainingDailyQuota()}));
+  const drive=medir(()=>{const id=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');if(!id)throw Error('Sin carpeta');const folder=DriveApp.getFolderById(id);if(folder.getName()!=='HTE_AUTH_FOTOS_PRUEBAS'||folder.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Carpeta no válida');const total=DriveApp.getStorageLimit(),uso=DriveApp.getStorageUsed();return {...capacidad(uso,total),carpetaPrivada:true};});
+  const registros=medir(()=>{const sh=ss.getSheetByName('CIERRES_SEGUROS_92'), arch=ss.getSheetByName('RESPALDOS_CIERRE_92'), vivo=ss.getSheetByName('Sesion_Pistoleo_Vivo');const estados=sh&&sh.getLastRow()>1?sh.getRange(2,4,sh.getLastRow()-1,1).getDisplayValues().flat():[];return {cierresConfirmados:estados.filter(x=>x==='CONFIRMADO').length,cierresSinConfirmar:estados.filter(x=>x!=='CONFIRMADO').length,partesRespaldo:arch?Math.max(0,arch.getLastRow()-1):0,filasSesiones:vivo?Math.max(0,vivo.getLastRow()-1):0};});
+  return {ok:true,fecha:new Date().toISOString(),hojas,correo,drive,registros};
+}
+// Solo se invoca por administrador autenticado o por disparador instalado por el dueño.
+function saludAvisar92_(ss,m){
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const props=PropertiesService.getScriptProperties();let prev={};try{prev=JSON.parse(props.getProperty('HTE_SALUD_NIVELES92')||'{}');}catch(e){}
+    const avisos=[];const actual={...prev};const rangos={NORMAL:0,PREVENTIVO:1,ALTO:2,CRITICO:3};
+    for(const k of ['hojas','drive']){const v=m[k];if(!v?.disponible||!(v.nivel in rangos))continue;actual[k]=v.nivel;if(rangos[v.nivel]>(rangos[prev[k]]||0))avisos.push(k+': '+v.nivel+' ('+v.porcentaje.toFixed(1)+'%)');}
+    if(m.registros?.disponible){const n=m.registros.cierresSinConfirmar;actual.cierres=n>0;if(n>0&&!prev.cierres)avisos.push('Cierres sin confirmar: '+n);}
+    if(avisos.length){if(MailApp.getRemainingDailyQuota()<1)return {enviado:false,motivo:'CUOTA_AGOTADA'};MailApp.sendEmail(HTE_ADMIN_EMAIL,'[HTE V92 PRUEBAS] Alerta de salud',avisos.join('\n')+'\nConsulta el panel de salud. No se modificaron inventarios.');}
+    props.setProperty('HTE_SALUD_NIVELES92',JSON.stringify(actual));return {enviado:avisos.length>0,motivo:avisos.length?'ENVIADO':'SIN_ESCALADA'};
+  }finally{lock.releaseLock();}
+}
+function saludMonitoreoProgramado92(){const ss=hteTestSS_();return saludAvisar92_(ss,saludMedir92_(ss));}

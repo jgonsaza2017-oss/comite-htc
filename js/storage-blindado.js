@@ -27,7 +27,7 @@ HTC.Storage = (() => {
     const snapshot=JSON.parse(JSON.stringify(s)); writes++;
     return tx('sessions','readwrite',o=>o.put({sucursal:norm(s.sucursal),sesion:snapshot,totalItems:snapshot.items?.length||0,updatedAt:new Date().toISOString()})).then(()=>true).catch(e=>{fail(e);return false;}).finally(()=>{writes--; actualizarIndicadorRed();});
   }
-  async function listarSesionesLocales(){try{return await tx('sessions','readonly',o=>o.getAll());}catch(e){fail(e);return [];}}
+  async function listarSesionesLocales(estricto=false){try{return await tx('sessions','readonly',o=>o.getAll());}catch(e){fail(e);if(estricto)throw e;return [];}}
   async function recuperarSesion(s,estricto=false){try{return (await tx('sessions','readonly',o=>o.get(norm(s))))?.sesion||null;}catch(e){fail(e);if(estricto)throw e;return null;}}
   async function pendientes(name=scope()){return await tx('outbox','readonly',o=>o.getAll(),name);}
   async function actualizarIndicadorRed(){

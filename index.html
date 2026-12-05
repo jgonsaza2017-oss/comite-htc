@@ -27,6 +27,7 @@
       <button id="btnSolicitudesInicio92" type="button" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Usuarios.abrir()">🔔 Solicitudes de acceso: <span>?</span></button>
       <button id="btnUsuariosAuth" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Usuarios.abrir()">Administrar usuarios y accesos</button>
       <button id="btnMaestroPrecios" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Precios.abrir()">Maestro de precios e IVA</button>
+      <button id="btnSaludInicio92" class="btn btn-light text-primary w-100 mb-2 d-none" onclick="HTC.Salud.abrir()">🛡 Panel de salud</button>
       <div id="alertaRecuperacionLocal" class="mb-0"></div>
 
       </div>
@@ -170,6 +171,7 @@
         <h5 class="fw-bold mb-0" style="letter-spacing: -0.3px;">HTE AuditPro</h5>
         <span class="badge bg-white text-dark fw-bold rounded-pill px-3 py-1" id="badgeRolUsuario" style="font-size: 0.7rem;">👤 Sin identificar</span>
         <button id="btnSolicitudesApp92" type="button" class="btn btn-sm btn-light d-none" onclick="HTC.Usuarios.abrir()" aria-label="Solicitudes de acceso">🔔 Accesos <span>?</span></button>
+        <button id="btnSaludApp92" class="btn btn-sm btn-light d-none" onclick="HTC.Salud.abrir()">🛡 Salud</button>
         <button id="btnNotificaciones92" type="button" class="btn btn-sm btn-light d-none" onclick="abrirNotificaciones92()" aria-label="Notificaciones del comité">🔔 <span>0</span></button>
         <span id="estadoSincGlobal" class="badge bg-success rounded-pill px-2 py-1" style="font-size: 0.7rem;">⚪ Por verificar</span>
       </div>
@@ -287,9 +289,10 @@
   <h6 class="mt-4">Historial de cargas</h6><pre id="historialPrecios" style="white-space:pre-wrap;font-size:12px"></pre>
 </dialog>
 <script src="js/maestro-precios.js?v=92p3"></script>
-<script src="js/auth-google.js?v=92p8"></script>
+<script src="js/auth-google.js?v=92p9c"></script>
 <script src="js/usuarios-auth.js?v=92p9b"></script>
-<script src="js/storage-blindado.js?v=92auth2"></script>
+<script src="js/salud92.js?v=92p9c"></script>
+<script src="js/storage-blindado.js?v=92p9c"></script>
 <script src="js/roles-inicio.js?v=92p8"></script>
 <script src="js/core.js?v=92p7b1"></script>
 <script src="js/operacion-pistoleo.js?v=92auth2"></script>

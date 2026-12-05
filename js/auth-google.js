@@ -20,6 +20,7 @@ HTC.GoogleAuth=(()=>{
     el('btnUsuariosAuth')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     el('btnMaestroPrecios')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     HTC.Usuarios?.refrescar();
+    HTC.Salud?.visibilidad();
     if(!approved())return;
     const aud=user.role.startsWith('AUDITOR_'), admin=user.admin===true;
     const consulta=el('btnConsultaComite');if(consulta){consulta.classList.toggle('d-none',user.role!=='CONSULTA');consulta.disabled=user.role!=='CONSULTA';}
