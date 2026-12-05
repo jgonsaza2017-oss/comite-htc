@@ -34,7 +34,7 @@ HTC.GoogleAuth=(()=>{
 
   }
   function revocar(code){
-    token=null;user=null;epoch++;
+    token=null;user=null;epoch++;if(typeof limpiarFotosComite92==='function')limpiarFotosComite92();
     el('appPrincipal')?.classList.add('d-none');
     el('pantallaIdentificacion')?.classList.remove('d-none');
     mostrar();
@@ -103,8 +103,8 @@ HTC.GoogleAuth=(()=>{
     if(typeof setInterval==='function')setInterval(()=>{tick();if(!document.hidden)HTC.Usuarios?.refrescar();},30000);
     window.addEventListener('online',tick);
   }
-  async function cerrarSesion(){if(approved()&&window.HTC?.Storage){try{if((await HTC.Storage.pendientes()).length&&!confirm('Hay envíos pendientes en este dispositivo. Se conservarán localmente. ¿Salir?'))return;}catch(e){if(!confirm('No se pudo verificar el respaldo local. ¿Salir?'))return;}}token=null;user=null;window.google?.accounts?.id?.disableAutoSelect();location.reload();}
-  return {inicializar,request,approved,canUse,puedeDefinitiva:()=>approved()&&(user.admin===true||(user.role==='CONSULTA'&&user.definitiva===true)),usuario:()=>user?{...user}:null,cerrarSesion};
+  async function cerrarSesion(){if(approved()&&window.HTC?.Storage){try{if((await HTC.Storage.pendientes()).length&&!confirm('Hay envíos pendientes en este dispositivo. Se conservarán localmente. ¿Salir?'))return;}catch(e){if(!confirm('No se pudo verificar el respaldo local. ¿Salir?'))return;}}token=null;user=null;epoch++;if(typeof limpiarFotosComite92==='function')limpiarFotosComite92();window.google?.accounts?.id?.disableAutoSelect();location.reload();}
+  return {inicializar,request,approved,canUse,identidadEvidencias:()=>approved()&&expires>Date.now()?JSON.stringify([user.sub,user.role,epoch]):null,puedeDefinitiva:()=>approved()&&(user.admin===true||(user.role==='CONSULTA'&&user.definitiva===true)),usuario:()=>user?{...user}:null,cerrarSesion};
 })();
 // Separar preferencias y borradores de cada cuenta, sin borrar ni migrar V91/V92 previas.
 HTC.Local={

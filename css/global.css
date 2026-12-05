@@ -538,3 +538,11 @@ body {
 #accesosLaterales92:has(> button.d-none + button.d-none + #alertaRecuperacionLocal:empty), #accesosLaterales92:has(> button.d-none + button.d-none + #alertaRecuperacionLocal.d-none) { display:none; }
 #accesosLaterales92 .alert { color:#164e63; gap:.5rem; }
 @media(max-width:767.98px){#accesosLaterales92{margin-top:1rem!important;} .welcome-hero-desktop{padding:1.25rem!important;}}
+
+/* Galería: espacio reservado desde el primer render. */
+.comite-ficha .pasarela-box {--foto-alto:clamp(250px,37vh,430px);}
+.comite-ficha .comite-foto-abrir,.comite-ficha .comite-foto-vacia {height:var(--foto-alto);min-height:0;display:grid;place-items:center;}
+.comite-ficha .pasarela-img {height:100%;width:100%;min-width:0;object-fit:contain;}
+.comite-foto-estado {color:#475569;font-size:.85rem;}
+.comite-foto-abrir [hidden] {display:none!important;}
+@media(max-width:576px){.comite-ficha .pasarela-box {--foto-alto:clamp(180px,32vh,280px);}}

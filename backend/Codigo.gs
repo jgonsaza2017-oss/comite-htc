@@ -60,6 +60,7 @@ function hteAuthorized_(ss,u,d) {
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='decision_definitiva'){if(!admin && !(u.role==='CONSULTA' && u.definitiva===true))throw Error('Sin permiso de decisión definitiva');return;}
   if(accion==='votar') {if(aud || u.role==='CONSULTA' || u.voto===false || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
+  if(accion==='consultar_foto_comite92'){sede(d.sucursal);if(!Number.isInteger(d.fila)||d.fila<2||![1,2].includes(Number(d.numFoto)))throw Error('Foto inválida');return;}
   if(!aud)throw Error('Acción no autorizada');
   if(accion==='configurar_dias_vivo'){sede(d.sucursal);if(!admin)throw Error('Configuración no autorizada');validarDias92_(d.minDias);return;}
   if(accion==='completar_foto_vivo'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto))||! /^[a-zA-Z0-9_-]{1,80}$/.test(String(d.codigo||'')))throw Error('Foto inválida');return;}
@@ -102,6 +103,7 @@ function doPost(e) {
     if(d.accion==='votar')return responderJSON_(registrarVotoComite_(ss,d,u.email));
     if(d.accion==='diagnostico_conteo92'){etapaDiag92='LECTURA_CARRILES';return responderJSON_(diagnosticoConteo92_(ss,d));}
     if(d.accion==='recuperar_atalayas2_prueba92')return responderJSON_(recuperarAtalayas2Prueba92_(ss,d,u.email));
+    if(d.accion==='consultar_foto_comite92')return responderJSON_(consultarFotoComite92_(ss,d));
     if(d.accion==='leer_datos')return leerDatosAuth_({parameter:{sucursal:d.sucursal||''}},u);
     if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
@@ -631,6 +633,7 @@ function subirBase64ADrive_(base64Data, nombreArchivo, trazabilidad) {
   if (bytes.length < 4 || (bytes[0]&255)!==255 || (bytes[1]&255)!==216 || (bytes[bytes.length-2]&255)!==255 || (bytes[bytes.length-1]&255)!==217) throw Error('JPEG inválido');
   const blob = Utilities.newBlob(bytes,'image/jpeg',String(nombreArchivo).replace(/[^a-zA-Z0-9_.-]/g,'_'));
   const file = folder.createFile(blob);
+  if(file.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Imagen no privada');
   if (trazabilidad) file.setDescription(JSON.stringify(trazabilidad));
   return 'https://lh3.googleusercontent.com/d/'+file.getId()+'=w1000';
 }
@@ -1256,9 +1259,24 @@ function consultarFotoVivo92_(ss,d) {
   try {
     const sesion=unificarDosMitades_(...leerSesion92_(sh,filaSesion92_(sh,sede,false)));
     const item=sesion?.items.find(i=>String(i.codigo)===String(d.codigo)&&loteFotoElegible92_(i,sesion));
-    id=idFotoVivo92_(item?.['foto'+num]);
+    const ref=String(item?.['foto'+num]||'');
+    if(d.referencia!==undefined&&String(d.referencia)!==ref)return {ok:false,error:'Evidencia modificada'};
+    id=idFotoVivo92_(ref);
   } finally {lock.releaseLock();}
   if(!id) return {ok:false,error:'No hay evidencia vinculada'};
+  return leerFotoPrivada92_(id,sede,String(d.codigo),num);
+}
+
+function consultarFotoComite92_(ss,d){
+  const sede=String(d.sucursal||'').trim().toUpperCase(),codigo=String(d.codigo||''),num=Number(d.numFoto);
+  if(!HTE_BOG.includes(sede)||!Number.isInteger(d.fila)||d.fila<2||![1,2].includes(num))throw Error('Foto inválida');
+  const lote=leerComite_(ss).find(x=>x.fila===d.fila&&String(x.sucursal).trim().toUpperCase()===sede&&String(x.codigo)===codigo);
+  const id=idFotoVivo92_(lote?.['foto'+num]);
+  if(!id||String(lote['foto'+num])!==String(d.referencia||''))return {ok:false,error:'Evidencia no vinculada o modificada'};
+  return leerFotoPrivada92_(id,sede,codigo,num);
+}
+
+function leerFotoPrivada92_(id,sede,codigo,num){
   const folderId=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
   if(folderId!=='17wfppk_zKqD6yPTAJfRAQzIwnBCwIjA-')throw Error('Carpeta no autorizada');
   const folder=DriveApp.getFolderById(folderId);
@@ -1266,8 +1284,8 @@ function consultarFotoVivo92_(ss,d) {
   const file=DriveApp.getFileById(id), parents=file.getParents();
   let pertenece=false;
   while(parents.hasNext())if(parents.next().getId()===folderId)pertenece=true;
-  const prefijo=(sede+'_'+String(d.codigo)+'_F'+num+'_').replace(/[^a-zA-Z0-9_.-]/g,'_');
-  if(!pertenece||!file.getName().startsWith(prefijo)||file.isTrashed()||file.getMimeType()!=='image/jpeg'||file.getSize()>1050000)throw Error('Imagen no autorizada');
+  const prefijo=(sede+'_'+codigo+'_F'+num+'_').replace(/[^a-zA-Z0-9_.-]/g,'_');
+  if(!pertenece||!file.getName().startsWith(prefijo)||file.isTrashed()||file.getMimeType()!=='image/jpeg'||file.getSize()>1050000||file.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Imagen no autorizada');
   return {ok:true,imagen:'data:image/jpeg;base64,'+Utilities.base64Encode(file.getBlob().getBytes()),trazabilidad:leerTrazabilidadFoto92_(file.getDescription())};
 }
 

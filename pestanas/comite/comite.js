@@ -2,6 +2,30 @@ let listaFiltrada = [];
 let indiceComite = 0;
 let indiceFotoPasarela = 0;
 
+// Caché privada exclusivamente en memoria, con cola de precarga acotada.
+function crearCacheFotosComite92(cargar, identidad, ahora=()=>Date.now()) {
+  const cache=new Map(), pendientes=new Map(); let cola=[], activos=0, generacion=0, cuenta=null;
+  const limite=30, ttl=60000;
+  function limpiar(){generacion++;cache.clear();for(const t of cola){pendientes.delete(t.key);t.reject(Error('Precarga cancelada'));}cola=[];pendientes.clear();cuenta=null;}
+  function contexto(){const id=identidad();if(id!==cuenta){limpiar();cuenta=id;}return id;}
+  function avanzar(){while(activos<2&&cola.length){const t=cola.shift();if(t.gen!==generacion||contexto()!==t.id){t.reject(Error('Sesión finalizada'));continue;}activos++;
+    Promise.resolve().then(()=>cargar(t.datos)).then(data=>{if(t.gen!==generacion||contexto()!==t.id)throw Error('Sesión finalizada');cache.set(t.key,{data,vence:ahora()+ttl});while(cache.size>limite)cache.delete(cache.keys().next().value);if(pendientes.get(t.key)===t)pendientes.delete(t.key);t.resolve(data);}).catch(e=>{if(pendientes.get(t.key)===t)pendientes.delete(t.key);t.reject(e);}).finally(()=>{activos--;if(pendientes.get(t.key)===t)pendientes.delete(t.key);avanzar();});
+  }}
+  function pedir(datos,prioridad=false){const id=contexto();if(!id)return Promise.reject(Error('Sin acceso autorizado'));const key=JSON.stringify([id,datos.fila,datos.sucursal,datos.codigo,datos.numFoto,datos.referencia]);const c=cache.get(key);if(c){cache.delete(key);if(c.vence>ahora()){cache.set(key,c);return Promise.resolve(c.data);}}
+    const anterior=pendientes.get(key);if(anterior){if(prioridad&&cola.includes(anterior)){cola=cola.filter(t=>t!==anterior);cola.unshift(anterior);}return anterior.promise;}
+    let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});const t={key,id,datos,gen:generacion,promise,resolve,reject};pendientes.set(key,t);if(prioridad)cola.unshift(t);else cola.push(t);avanzar();return promise;
+  }
+  function cancelarPrecarga(){for(const t of cola){pendientes.delete(t.key);t.reject(Error('Precarga cancelada'));}cola=[];}
+  return {pedir,limpiar,cancelarPrecarga};
+}
+const cacheFotosComite92=crearCacheFotosComite92(datos=>cargarEvidenciaPrivada92('consultar_foto_comite92',datos),()=>HTC.GoogleAuth.identidadEvidencias?.()||null);
+function limpiarFotosComite92(){cacheFotosComite92.limpiar();document.querySelectorAll('.comite-foto-abrir img,#imgModalGrande').forEach(img=>img.removeAttribute('src'));}
+function datosFotoComite92(item,n){return {fila:item.fila,sucursal:item.sucursal,codigo:item.codigo,numFoto:n,referencia:item['foto'+n]};}
+function precargarFotosComite92(item,numFoto){
+  const proximos=[item,...listaFiltrada.slice(indiceComite+1,indiceComite+3)];
+  for(const lote of proximos)for(const n of [1,2])if(lote['foto'+n]&&!(lote===item&&n===numFoto))cacheFotosComite92.pedir(datosFotoComite92(lote,n)).catch(()=>{});
+}
+
 function escapeComite(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -214,6 +238,7 @@ function renderFichaComite() {
   const barra = document.getElementById('barraFlotanteComite');
   const counterEl = document.getElementById('contadorComite');
   if (!cont) return;
+  cacheFotosComite92.cancelarPrecarga();
 
   if (!listaFiltrada.length) {
     cont.innerHTML = `
@@ -275,7 +300,7 @@ function renderFichaComite() {
       <div class="comite-ficha-grid">
       <div class="comite-evidencias">
       <div class="pasarela-box mb-2">
-        ${fotoActual ? `<button type="button" class="comite-foto-abrir" aria-label="Ampliar fotografía"><img alt="Evidencia del producto" class="pasarela-img"></button>` : '<div class="comite-foto-vacia">Sin fotografía disponible</div>'}
+        ${fotoActual ? `<button type="button" class="comite-foto-abrir" aria-label="Ampliar fotografía"><span class="comite-foto-estado" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Consultando evidencia privada…</span><img hidden alt="Evidencia del producto" class="pasarela-img"></button>` : '<div class="comite-foto-vacia">Sin fotografía disponible</div>'}
         ${fotos.length > 0 ? `<span class="pasarela-contador">${indiceFotoPasarela + 1} / ${fotos.length}</span>` : ''}
         ${fotos.length > 1 ? `
           <button type="button" aria-label="Foto anterior" class="pasarela-btn prev" onclick="cambiarFotoPasarela(-1, ${fotos.length})">‹</button>
@@ -341,9 +366,11 @@ function renderFichaComite() {
   `;
   const img=cont.querySelector('.pasarela-img');
   if(img){
-    img.src=fotoActual;
-    img.addEventListener('error',()=>{img.alt='Fotografía no disponible';},{once:true});
-    img.closest('button').addEventListener('click',()=>ampliarFoto(fotoActual));
+    const numFoto=[1,2].filter(n=>item['foto'+n]&&String(item['foto'+n]).trim()!=='')[indiceFotoPasarela];
+    const boton=img.closest('button'), estado=boton.querySelector('.comite-foto-estado'), identidad=HTC.GoogleAuth.identidadEvidencias();boton.disabled=true;
+    const vigente=()=>img.isConnected&&identidad&&HTC.GoogleAuth.identidadEvidencias()===identidad;
+    cacheFotosComite92.pedir(datosFotoComite92(item,numFoto),true).then(data=>{if(!vigente())return;img.src=data;img.hidden=false;estado.hidden=true;boton.disabled=false;boton.onclick=()=>{if(vigente())ampliarFoto(data);};}).catch(()=>{if(img.isConnected){estado.textContent='Evidencia no disponible. Pulsa para reintentar.';boton.disabled=false;boton.onclick=()=>renderFichaComite();}});
+    precargarFotosComite92(item,numFoto);
   }
   const galeria=cont.querySelector('.pasarela-box');
   if(galeria && fotos.length>1){

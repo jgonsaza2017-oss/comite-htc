@@ -1003,8 +1003,15 @@ function abrirPanelFotoInmediata(item, serialDisparado = '') {
   document.getElementById('panelFotoInmediataPistoleo').classList.remove('d-none');
   document.getElementById('pFotoTitulo').innerText = `PLU ${item.codigo} · ${item.descripcion} (${item.dias}d · ${item.cantFisica}/${item.cantTeorica})`;
   const tieneF1 = Boolean(item.foto1 && item.foto1 !== 'OK');
-  document.getElementById('pImg1').src = tieneF1 ? item.foto1 : 'https://via.placeholder.com/250x180?text=Foto+1';
-  document.getElementById('pImg2').src = (item.foto2 && item.foto2 !== 'OK') ? item.foto2 : 'https://via.placeholder.com/250x180?text=Foto+2';
+  const origen=sesionPistoleo;
+  for(const n of [1,2]){
+    const img=document.getElementById('pImg'+n), campo='foto'+n, valor=item[campo];
+    img.removeAttribute('src');img.alt='Foto '+n+' pendiente';
+    if(/^data:image\/jpeg;base64,/.test(valor||'')){img.src=valor;continue;}
+    if(!valor||valor==='OK')continue;
+    img.alt='Consultando foto '+n+'...';
+    cargarEvidenciaPrivada92('consultar_foto_vivo',{sucursal:origen.sucursal,codigo:item.codigo,numFoto:n,referencia:valor}).then(data=>{if(sesionPistoleo===origen&&itemPistoleoFotoActual===item&&item[campo]===valor){img.src=data;}}).catch(()=>{if(sesionPistoleo===origen&&itemPistoleoFotoActual===item&&item[campo]===valor)img.alt='Foto vinculada; consulta no disponible';});
+  }
   document.getElementById('txtObsAdicional').value = item.obsAdicional || '';
   document.getElementById('msgFotoPistoleo').innerText = '';
   irASlideFotoPistoleo(tieneF1 && !(item.foto2 && item.foto2 !== 'OK') ? 1 : 0);
@@ -1073,27 +1080,30 @@ function cancelarFotoInmediataPistoleo() {
 async function capturarFotoPistoleoLocal(numFoto, inputEl) {
   const file = inputEl.files[0];
   if (!file || !itemPistoleoFotoActual) return;
-  const base64 = await comprimirImagenRapida(file, 640, 0.58);
+  const itemObjetivo = itemPistoleoFotoActual, sesionOrigen=sesionPistoleo;
+  let base64;try{base64=await comprimirImagenRapida(file);}catch(e){HTC.Storage.fail(e);return;}
   inputEl.value = '';
-  const itemObjetivo = itemPistoleoFotoActual;
+  if(sesionPistoleo!==sesionOrigen||itemPistoleoFotoActual!==itemObjetivo)return;
   itemObjetivo.fotoSolicitadaPLU = true;
   marcarPluFotoPedida(itemObjetivo.codigo);
 
   if (numFoto === 1) { itemObjetivo.foto1 = base64; document.getElementById('pImg1').src = base64; irASlideFotoPistoleo(1); }
   else { itemObjetivo.foto2 = base64; document.getElementById('pImg2').src = base64; }
-  guardarSesionPistoleoLocal();
+  if(!await guardarSesionPistoleoLocal()){HTC.Storage.fail(Error("Foto sin respaldo local confirmado"));return;}
   actualizarKPIsPistoleo();
 
   const msgEl = document.getElementById('msgFotoPistoleo');
   if (msgEl) msgEl.innerText = `☁️ Subiendo Foto ${numFoto} del PLU ${itemObjetivo.codigo} a Drive...`;
   try {
+    if(sesionPistoleo!==sesionOrigen)return;
     const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'subir_foto_directa', sucursal: normSuc(sesionPistoleo?.sucursal || 'HTC'), codigo: itemObjetivo.codigo, numFoto, base64Data: base64 }) })).json();
+    if(sesionPistoleo!==sesionOrigen||!sesionOrigen.items.includes(itemObjetivo)||itemObjetivo['foto'+numFoto]!==base64)return;
     if (res?.ok && res.fotoUrl) {
       const urlFinal = normalizarUrlFotoDrive(res.fotoUrl);
       if (numFoto === 1) itemObjetivo.foto1 = urlFinal; else itemObjetivo.foto2 = urlFinal;
       guardarSesionPistoleoLocal();
       actualizarKPIsPistoleo();
-      enviarDisparoEnVivo({ tipo: 'FOTO_ITEM', codigo: itemObjetivo.codigo, foto1: itemObjetivo.foto1 || '', foto2: itemObjetivo.foto2 || '' });
+      enviarDisparoEnVivo({ tipo: 'FOTO_ITEM', codigo: itemObjetivo.codigo, ['foto'+numFoto]:urlFinal });
       if (msgEl) msgEl.innerText = `✅ Foto ${numFoto} guardada en Drive.`;
     } else if (msgEl) msgEl.innerText = `⚠️ Foto ${numFoto} guardada en IndexedDB del equipo.`;
   } catch (e) { if (msgEl) msgEl.innerText = `⚠️ Sin red: Foto ${numFoto} blindada en el equipo.`; }
@@ -1531,22 +1541,15 @@ function cerrarCamaraWebEnVivo() {
   if (caja) caja.classList.add('d-none');
 }
 
-function capturarFrameCamaraWeb() {
+async function capturarFrameCamaraWeb() {
   const video = document.getElementById('videoCamaraWeb');
   if (!video || !video.videoWidth || !itemPistoleoFotoActual) return;
 
-  const canvas = document.createElement('canvas');
-  const maxW = 640;
-  const escala = Math.min(1, maxW / video.videoWidth);
-  canvas.width = Math.round(video.videoWidth * escala);
-  canvas.height = Math.round(video.videoHeight * escala);
-  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-
-  const base64 = canvas.toDataURL('image/jpeg', 0.62);
+  let base64;try{base64=prepararJPEG92(video,video.videoWidth,video.videoHeight);}catch(e){HTC.Storage.fail(e);return;}
   cerrarCamaraWebEnVivo();
 
   const numFoto = window.numFotoCamaraWeb || 1;
-  const itemObjetivo = itemPistoleoFotoActual;
+  const itemObjetivo = itemPistoleoFotoActual, sesionOrigen=sesionPistoleo;
   itemObjetivo.fotoSolicitadaPLU = true;
   marcarPluFotoPedida(itemObjetivo.codigo);
 
@@ -1559,7 +1562,8 @@ function capturarFrameCamaraWeb() {
     document.getElementById('pImg2').src = base64;
   }
 
-  guardarSesionPistoleoLocal();
+  if(!await guardarSesionPistoleoLocal()){HTC.Storage.fail(Error("Foto sin respaldo local confirmado"));return;}
+  if(sesionPistoleo!==sesionOrigen)return;
   actualizarKPIsPistoleo();
 
   const msgEl = document.getElementById('msgFotoPistoleo');
@@ -1576,13 +1580,14 @@ function capturarFrameCamaraWeb() {
   })
     .then(r => r.json())
     .then(res => {
+      if(sesionPistoleo!==sesionOrigen||!sesionOrigen.items.includes(itemObjetivo)||itemObjetivo['foto'+numFoto]!==base64)return;
       if (res?.ok && res.fotoUrl) {
         const urlFinal = normalizarUrlFotoDrive(res.fotoUrl);
         if (numFoto === 1) itemObjetivo.foto1 = urlFinal;
         else itemObjetivo.foto2 = urlFinal;
         guardarSesionPistoleoLocal();
         actualizarKPIsPistoleo();
-        enviarDisparoEnVivo({ tipo: 'FOTO_ITEM', codigo: itemObjetivo.codigo, foto1: itemObjetivo.foto1 || '', foto2: itemObjetivo.foto2 || '' });
+        enviarDisparoEnVivo({ tipo: 'FOTO_ITEM', codigo: itemObjetivo.codigo, ['foto'+numFoto]:urlFinal });
         if (msgEl) msgEl.innerText = `✅ Foto ${numFoto} guardada en Drive.`;
       }
     })

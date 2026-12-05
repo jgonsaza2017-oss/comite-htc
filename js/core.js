@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbzbcFvbjwDfA0luWc9K-8mfMMJ70puNXeA0EmpnZ3yVftzcuvYuIDghpk-iHVhpJe4/exec';
-const APP_VER = '92p7b1';
+const APP_VER = '92foto10aopt';
 
 let MIN_DIAS_COMITE = Number(HTC.Local.getItem('htc_min_dias_comite') || 120);
 let pedirFotosActivo = HTC.Local.getItem('htc_pedir_fotos_120') !== '0';
@@ -57,23 +57,36 @@ function normalizarUrlFotoDrive(url) {
   return url;
 }
 
-function comprimirImagenRapida(file, maxW = 640, calidad = 0.58) {
-  return new Promise((resolve, reject) => {
-    const urlObj = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(urlObj);
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, maxW / img.width);
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', calidad));
-    };
-    img.onerror = reject;
-    img.src = urlObj;
+// 10-A: limitar ambos ejes y el tamaño codificado, sin ampliar el original.
+function prepararJPEG92(fuente, ancho, alto, maxLado=1280, calidad=0.82) {
+  if(!Number.isFinite(ancho)||!Number.isFinite(alto)||ancho<1||alto<1)throw Error('Dimensiones inválidas');
+  const canvas=document.createElement('canvas');
+  let escala=Math.min(1,maxLado/Math.max(ancho,alto));
+  for(let paso=0;paso<5;paso++){
+    canvas.width=Math.max(1,Math.round(ancho*escala));canvas.height=Math.max(1,Math.round(alto*escala));
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(fuente,0,0,canvas.width,canvas.height);
+    for(const q of [calidad,0.74,0.66].filter((q,i,a)=>q<=calidad&&a.indexOf(q)===i)){
+      const data=canvas.toDataURL('image/jpeg',q);
+      if(/^data:image\/jpeg;base64,/.test(data)&&data.length<=350000)return data;
+    }
+    escala*=0.8;
+  }
+  throw Error('No se pudo preparar una imagen dentro del límite');
+}
+function comprimirImagenRapida(file, maxW = 1280, calidad = 0.82) {
+  return new Promise((resolve,reject)=>{
+    const urlObj=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{try{resolve(prepararJPEG92(img,img.naturalWidth||img.width,img.naturalHeight||img.height,maxW,calidad));}catch(e){reject(e);}finally{URL.revokeObjectURL(urlObj);}};
+    img.onerror=()=>{URL.revokeObjectURL(urlObj);reject(Error('Imagen no legible'));};img.src=urlObj;
   });
+}
+// Consulta de bytes autenticada: nunca abrir un enlace Drive directamente.
+async function cargarEvidenciaPrivada92(accion,datos){
+  const sub=HTC.GoogleAuth.usuario()?.sub;
+  if(!sub||!HTC.GoogleAuth.approved())throw Error('Sin acceso autorizado');
+  const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion,...datos})})).json();
+  if(!HTC.GoogleAuth.approved()||HTC.GoogleAuth.usuario()?.sub!==sub||!r.ok||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.imagen||''))throw Error('Evidencia no disponible');
+  return r.imagen;
 }
 
 async function asegurarModuloPestana(nombre) {
