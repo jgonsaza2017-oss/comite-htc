@@ -40,7 +40,7 @@ function opcionesComite(id, valores, inicial, etiqueta) {
 }
 // Agrupación por sede y auditoría; los registros legados sin fecha no se inventan.
 function claveAuditoriaComite92(item){return JSON.stringify([claveClasificacionComite(item.sucursal),item.auditoriaId92?'ID:'+item.auditoriaId92:'LEGADO:'+String(item.fechaAuditoria||'')]);}
-function etiquetaAuditoriaComite92(item){const raw=String(item.fechaAuditoria||'');const d=new Date(raw);const fecha=raw&&Number.isFinite(d.getTime())?d.toLocaleString('es-CO',{timeZone:'America/Bogota'}):raw||'Sin fecha';return fecha+' · '+(item.auditoriaId92?String(item.auditoriaId92).slice(0,8):'Histórico sin ID');}
+function etiquetaAuditoriaComite92(item){const raw=String(item.fechaAuditoria||item.fechaHistorica||'');const d=new Date(raw);const fecha=raw&&Number.isFinite(d.getTime())?d.toLocaleString('es-CO',{timeZone:'America/Bogota'}):raw||'Sin fecha';return (!item.fechaAuditoria&&item.fechaHistorica?'Fecha historica: ':'')+fecha+' · '+(item.auditoriaId92?String(item.auditoriaId92).slice(0,8):'Histórico sin ID');}
 function grupoComite92(items,item){return items.filter(x=>claveAuditoriaComite92(x)===claveAuditoriaComite92(item));}
 function visibleAuditoriaComite92(items,item,estado){return ['COMPLETOS_2_2','DEFINITIVAS_PENDIENTES','DEFINITIVAS_REGISTRADAS'].includes(estado)||grupoComite92(items,item).some(x=>votosRegistradosComite(x)<2);}
 function poblarAuditoriasComite92(){
