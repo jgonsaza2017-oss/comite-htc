@@ -276,7 +276,6 @@ async function cargarDatos() {
     }
     if(!HTC.GoogleAuth.approved())return;
     listaComite = (data.comite || [])
-      .filter(x => Number(x.dias || 0) >= MIN_DIAS_COMITE)
       .map(x => {
         const vObj = x.votos || {};
         return {
