@@ -88,6 +88,7 @@ function ajustarCabeceraComite() {
 }
 
 function obtenerClaveVotoUsuario() {
+  if(window.HTC?.GoogleAuth?.usuario?.()?.admin===true)return 'ADMINMAESTRO';
   if(window.HTC?.GoogleAuth?.usuario?.()?.voto===false)return '';
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
   const raw = String(perfil?.carril || usuarioActivo || '').trim().toUpperCase();
@@ -195,7 +196,7 @@ function imprimirOrdenPDFComiteSedeActual() {
   const itemsTienda = grupoComite92(listaComite,itemActual);
   const itemsConDecision = itemsTienda.filter(x => {
     const c = String(x.consenso || '').toUpperCase();
-    const votos=['ORLANDO','ANDRES','OSMEL','ANGELICA'].map(k=>leerVotoDeItem(x,k)).filter(Boolean);
+    const votos=['ORLANDO','ANDRES','OSMEL','ANGELICA','ADMINMAESTRO'].map(k=>leerVotoDeItem(x,k)).filter(Boolean);
     return (/^APROBADO DEFINITIVO:/.test(c) && ['ORLANDO','ANDRES'].every(k=>leerVotoDeItem(x,k))) || /^APROBADO\s*:/.test(c) && ['ORLANDO','ANDRES'].every(k=>leerVotoDeItem(x,k)) && new Set(votos).size===1;
   });
 
@@ -279,7 +280,7 @@ function renderFichaComite() {
     { rol: 'Orlando', val: leerVotoDeItem(item, 'ORLANDO') || '-' },
     { rol: 'Andrés', val: leerVotoDeItem(item, 'ANDRES') || '-' }
   ];
-  const adicionales = [['Oswal','OSMEL'],['Angélica','ANGELICA']].filter(([n,k])=>leerVotoDeItem(item,k));
+  const adicionales = [['Oswal','OSMEL'],['Angélica','ANGELICA'],['Administrador maestro','ADMINMAESTRO']].filter(([n,k])=>leerVotoDeItem(item,k));
   const votosCompletos = votos.every(v => v.val !== '-');
 
   const serialesArr = String(item.seriales || '')

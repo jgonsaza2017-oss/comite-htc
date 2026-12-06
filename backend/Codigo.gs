@@ -79,7 +79,7 @@ function hteAuthorized_(ss,u,d) {
   if(accion==='recuperar_atalayas2_prueba92'){if(!admin || d.sucursal!=='ATALAYAS 2' || rawLane!=='AUDITOR 1')throw Error('Recuperacion no autorizada');return;}
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='decision_definitiva'){if(!admin && !(u.role==='CONSULTA' && u.definitiva===true))throw Error('Sin permiso de decisión definitiva');return;}
-  if(accion==='votar') {if(aud || u.role==='CONSULTA' || u.voto===false || d.evaluador!==u.role || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
+  if(accion==='votar') {if((admin ? d.evaluador!=='ADMINMAESTRO' : (aud || u.role==='CONSULTA' || u.voto===false || d.evaluador!==u.role)) || !['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].includes(d.decision))throw Error('Voto no autorizado');return;}
   if(accion==='consultar_foto_comite92'){sede(d.sucursal);if(!Number.isInteger(d.fila)||d.fila<2||![1,2].includes(Number(d.numFoto)))throw Error('Foto inválida');return;}
   if(!aud)throw Error('Acción no autorizada');
   if(accion==='configurar_dias_vivo'){sede(d.sucursal);if(!admin)throw Error('Configuración no autorizada');validarDias92_(d.minDias);return;}
@@ -513,7 +513,8 @@ function leerComite_(ss) {
         OSMEL: String(val(r, 'OSMEL', '') || '').trim(),
         ANGELICA: String(val(r, 'ANGELICA', '') || '').trim(),
         ORLANDO: String(val(r, 'ORLANDO', '') || '').trim(),
-        ANDRES: String(val(r, 'ANDRES', '') || '').trim()
+        ANDRES: String(val(r, 'ANDRES', '') || '').trim(),
+        ...(mapa.ADMINMAESTRO?{ADMINMAESTRO:String(val(r,'ADMINMAESTRO','')||'').trim()}:{})
       },
       consenso: String(val(r, 'CONSENSO', '') || '').trim(),
       foto1: convertirLinkFoto_(val(r, 'FOTO1PRODUCTO', '')),
@@ -570,7 +571,7 @@ function leerSobrantes_(ss) {
 function consensoComite92_(votos) {
   const obligatorios=['ORLANDO','ANDRES'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
   if(obligatorios.length<2)return 'En votación ('+obligatorios.length+'/2)';
-  const todos=['ORLANDO','ANDRES','OSMEL','ANGELICA'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
+  const todos=['ORLANDO','ANDRES','OSMEL','ANGELICA','ADMINMAESTRO'].map(k=>String(votos[k]||'').trim()).filter(Boolean);
   return new Set(todos).size===1?(obligatorios[0].includes(' — ')?'REVISAR APROBACIÓN DEFINITIVA':'APROBADO: '+obligatorios[0]):'REVISAR DIFERENCIAS';
 }
 
@@ -587,14 +588,16 @@ function registrarVotoComite_(ss, data, actor) {
     const sh = obtenerHojaComite_(ss);
     const mapa = asegurarColumnasComite_(sh);
     const fila = Number(data.fila);
-    const col = mapa[data.evaluador];
-    if (!['OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(data.evaluador) || !col || !Number.isInteger(fila) || fila < 2 || fila > sh.getLastRow() || !String(data.decision||'').trim()) return { ok: false, error: 'Fila, evaluador o decisión inválidos' };
+    let col = mapa[data.evaluador];
+    const esMaestro=data.evaluador==='ADMINMAESTRO' && actor===HTE_ADMIN_EMAIL;
+    if ((!['OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(data.evaluador) && !esMaestro) || (!col && !esMaestro) || !Number.isInteger(fila) || fila < 2 || fila > sh.getLastRow() || !String(data.decision||'').trim()) return { ok: false, error: 'Fila, evaluador o decisión inválidos' };
 
     if (String(sh.getRange(fila,mapa.SUCURSAL).getValue()).trim()!==String(data.sucursal||'').trim() || String(sh.getRange(fila,mapa.CODIGO).getValue()).trim()!==String(data.codigo||'').trim() || String(sh.getRange(fila,mapa.SERIALES).getValue()||'').trim()!==String(data.seriales||'').trim()) return {ok:false,error:'El lote cambió. Refresca antes de votar.'};
     if(!coincideAuditoriaComite92_(mapa.AUDITORIAID92?sh.getRange(fila,mapa.AUDITORIAID92).getValue():'',data.auditoriaId92))return {ok:false,error:'Auditoría del lote cambió. Refresca antes de votar.'};
     if(/^APROBADO DEFINITIVO:/.test(String(sh.getRange(fila,mapa.CONSENSO).getValue())))return {ok:false,error:"Decisión definitiva registrada; requiere revisión administrativa."};
     let textoVoto;try{textoVoto=detalleVoto92_(data);}catch(e){return {ok:false,error:e.message};}
     if(!actor)return {ok:false,error:'Actor autenticado requerido'};
+    if(esMaestro&&!col){col=sh.getLastColumn()+1;sh.getRange(1,col).setValue('ADMINMAESTRO');mapa.ADMINMAESTRO=col;}
     let log=ss.getSheetByName('HISTORIAL_VOTOS_AUTH');
     if(!log){log=ss.insertSheet('HISTORIAL_VOTOS_AUTH');log.appendRow(['Fecha','Actor','Rol','Sucursal','PLU','Seriales','Voto anterior','Propuesta','Estado']);}
     const anterior=String(sh.getRange(fila,col).getValue()||'');
@@ -603,7 +606,7 @@ function registrarVotoComite_(ss, data, actor) {
     const logRow=log.getLastRow();
     sh.getRange(fila, col).setValue(textoVoto);
 
-    const votos = Object.fromEntries(['OSMEL','ANGELICA','ORLANDO','ANDRES'].map(k=>[k,String(sh.getRange(fila,mapa[k]).getValue()||'').trim()]));
+    const votos = Object.fromEntries(['OSMEL','ANGELICA','ORLANDO','ANDRES',...(mapa.ADMINMAESTRO?['ADMINMAESTRO']:[])].map(k=>[k,String(sh.getRange(fila,mapa[k]).getValue()||'').trim()]));
     const consenso = consensoComite92_(votos);
     sh.getRange(fila, mapa['CONSENSO']).setValue(consenso);
 
@@ -1694,7 +1697,7 @@ function registrarDefinitiva92_(ss,d,actor){
     if(!coincideAuditoriaComite92_(m.AUDITORIAID92?get('AUDITORIAID92'):'',d.auditoriaId92))return {ok:false,error:'Auditoría del lote cambió; refresca'};
     if(!get('ORLANDO')||!get('ANDRES'))return {ok:false,error:'Faltan votos obligatorios'};
     if(get('CONSENSO')!==String(d.base||'').trim())return {ok:false,error:'La decisión cambió; refresca'};
-    if(['ORLANDO','ANDRES','OSMEL','ANGELICA'].some(k=>get(k)!==String(d.votos?.[k]||'').trim()))return {ok:false,error:'Los votos cambiaron; refresca'};
+    if(['ORLANDO','ANDRES','OSMEL','ANGELICA',...(m.ADMINMAESTRO?['ADMINMAESTRO']:[])].some(k=>get(k)!==String(d.votos?.[k]||'').trim()))return {ok:false,error:'Los votos cambiaron; refresca'};
     let texto;try{texto=textoDefinitiva92_(d,actor);}catch(e){return {ok:false,error:e.message};}
     let log=ss.getSheetByName('HISTORIAL_DEFINITIVAS_AUTH');if(!log){log=ss.insertSheet('HISTORIAL_DEFINITIVAS_AUTH');log.appendRow(['Fecha','Actor','Sucursal','PLU','Seriales','Anterior','Definitiva','Estado']);}
     const safe=v=>String(v||'').replace(/^[=+@-]/,"'$&");
