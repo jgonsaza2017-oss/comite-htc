@@ -180,17 +180,8 @@ async function mostrarAppPrincipal() {
 
   const navMenu = document.getElementById('navSegmentedMenu');
 
-  if (tipoPerfil === 'REGIONAL') {
-    // Ruta independiente para Regionales (no toca Fotos, Ejecución Bogotá ni Panel)
-    if (navMenu) navMenu.classList.remove('modo-comite');
-    document.getElementById('btnTabComite').classList.add('d-none');
-    document.getElementById('btnTabCarga').classList.add('d-none');
-    document.getElementById('btnTabPistoleo').classList.add('d-none');
-    document.getElementById('btnTabDashboard').classList.add('d-none');
-    document.getElementById('btnTabRegional').classList.remove('d-none');
-    await cambiarVistaPestana('regional');
-  } else if (tipoPerfil === 'AUDITOR_BOGOTA') {
-    // Módulo existente de Bogotá y Soacha: Fotos, Ejecución y Panel
+  if (['AUDITOR_BOGOTA','REGIONAL'].includes(tipoPerfil)) {
+    // Una sola interfaz de Ejecución nacional: Fotos, Ejecución y Panel
     if (navMenu) navMenu.classList.remove('modo-comite');
     document.getElementById('btnTabRegional').classList.add('d-none');
     document.getElementById('btnTabComite').classList.add('d-none');
@@ -209,7 +200,7 @@ async function mostrarAppPrincipal() {
     await cambiarVistaPestana('comite');
   }
 
-  if (tipoPerfil === 'AUDITOR_BOGOTA' && window.HTC?.Auth?.aplicarFiltroTiendasPorRol) {
+  if (['AUDITOR_BOGOTA','REGIONAL'].includes(tipoPerfil) && window.HTC?.Auth?.aplicarFiltroTiendasPorRol) {
     HTC.Auth.aplicarFiltroTiendasPorRol();
   }
   if (window.HTC?.Storage) {
@@ -226,7 +217,7 @@ function cerrarSesionUsuario() {
 async function cambiarVistaPestana(nombre) {
   if(!HTC.GoogleAuth.approved())return;
   const tipo=HTC.Auth.getUsuarioActual()?.tipo;
-  if(!(tipo==='AUDITOR_BOGOTA'?['fotos','pistoleo','panel']:tipo==='COMITE'?(usuarioActivo==='CONSULTA'?['comite']:['comite','panel']):tipo==='REGIONAL'?['regional']:[]).includes(nombre))return;
+  if(!(['AUDITOR_BOGOTA','REGIONAL'].includes(tipo)?['fotos','pistoleo','panel']:tipo==='COMITE'?(usuarioActivo==='CONSULTA'?['comite']:['comite','panel']):[]).includes(nombre))return;
   vistaActual = nombre;
   document.getElementById('appPrincipal')?.classList.toggle('modo-comite-gerencial', nombre==='comite');
   await asegurarModuloPestana(nombre);
@@ -254,7 +245,7 @@ async function cambiarVistaPestana(nombre) {
   if (nombre === 'regional' && typeof inicializarModuloRegional === 'function') inicializarModuloRegional();
 
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
-  if (perfil?.tipo === 'AUDITOR_BOGOTA' && window.HTC?.Auth?.aplicarFiltroTiendasPorRol) {
+  if (['AUDITOR_BOGOTA','REGIONAL'].includes(perfil?.tipo) && window.HTC?.Auth?.aplicarFiltroTiendasPorRol) {
     HTC.Auth.aplicarFiltroTiendasPorRol();
   }
 
@@ -306,7 +297,7 @@ async function cargarDatos() {
     loader.classList.add('d-none');
     const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
     if (typeof poblarSucursales === 'function') poblarSucursales();
-    if (perfil?.tipo === 'AUDITOR_BOGOTA') {
+    if (['AUDITOR_BOGOTA','REGIONAL'].includes(perfil?.tipo)) {
       if (typeof poblarTodasLasTiendasPistoleo === 'function') poblarTodasLasTiendasPistoleo();
       if (window.HTC?.Auth?.aplicarFiltroTiendasPorRol) HTC.Auth.aplicarFiltroTiendasPorRol();
       if (typeof fusionarProgresoEnVivo === 'function' && data.sesionVivo) fusionarProgresoEnVivo(data.sesionVivo);

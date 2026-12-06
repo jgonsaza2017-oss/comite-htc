@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const b=fs.readFileSync('backend/Codigo.gs','utf8'),f=fs.readFileSync('pestanas/pistoleo/pistoleo.js','utf8');
+const ctx=vm.createContext({normalizarClavePistoleo:v=>String(v??'').trim().toUpperCase()});
+vm.runInContext(b.slice(b.indexOf('function alcanceSesion92_('),b.indexOf('function comprimirSesionLigera_(')),ctx);
+vm.runInContext(f.slice(f.indexOf('function permitePluCiclico92_('),f.indexOf('function procesarDisparoPistola(')),ctx);
+const s={alcance92:{tipo:'CICLICO',codigos:['A']},items:[{codigo:'A'}]};
+test('servidor rechaza movimientos ajenos al ciclo',()=>{for(const tipo of ['ITEM_OK','SOBRANTE','ELIMINAR_SOB','FOTO_ITEM','DESHACER_ITEM'])assert.throws(()=>ctx.verificarMovimientoCiclico92_(s,{tipo,codigo:'B'}),/fuera del alcance/);});
+test('servidor conserva total legado y bloquea cruces cíclicos',()=>{assert.doesNotThrow(()=>ctx.verificarMovimientoCiclico92_({}, {tipo:'CRUCE',codigo:'B'}));assert.throws(()=>ctx.verificarMovimientoCiclico92_(s,{tipo:'CRUCE',codigo:'A'}),/Cruce/);assert.doesNotThrow(()=>ctx.verificarMovimientoCiclico92_(s,{tipo:'SOBRANTE',codigo:'A'}));});
+test('cliente distingue PLU autorizado de desconocido',()=>{assert.equal(ctx.permitePluCiclico92_(s,' a '),true);assert.equal(ctx.permitePluCiclico92_(s,'B'),false);assert.equal(ctx.permitePluCiclico92_({},'B'),true);});
+test('apertura admite ciclo y guardas preceden mutación',()=>{assert.doesNotThrow(()=>ctx.exigirInventarioOperativo92_(s));const seg=f.slice(f.indexOf('function registrarSobrante('),f.indexOf('function eliminarSobranteIdx('));assert.ok(seg.indexOf('permitePluCiclico92_')<seg.indexOf('sobrantes.push'));assert.match(b,/verificarMovimientoCiclico92_\(s,p\);exigirInventarioOperativo92_\(s\)/);});

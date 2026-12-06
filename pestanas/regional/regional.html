@@ -1,0 +1,15 @@
+<section class="card p-3" id="regional92">
+  <h4>Inventario regional · <span id="reg92-sede"></span></h4>
+  <p class="text-muted">Preparación y conteo local temporal. Sin sincronización ni cierre en Sheets.</p>
+  <form id="reg92-form">
+    <label for="reg92-tipo">Tipo de inventario</label>
+    <select id="reg92-tipo" class="form-select"><option value="TOTAL">Total</option><option value="CICLICO">Cíclico</option><option value="OBSOLESCENCIA">Obsolescencia</option></select>
+    <label for="reg92-maestro" class="mt-2">Maestro (CSV: codigo,cantSistema; PLU como texto)</label>
+    <textarea id="reg92-maestro" class="form-control" rows="5" required placeholder="codigo,cantSistema&#10;00123,4"></textarea>
+    <label for="reg92-seleccion" class="mt-2">PLU del ciclo (uno por línea)</label>
+    <textarea id="reg92-seleccion" class="form-control" rows="3" disabled></textarea>
+    <button class="btn btn-primary mt-2" type="submit">Preparar conteo</button>
+  </form>
+  <p id="reg92-estado" role="status" class="mt-3"></p>
+  <div class="table-responsive"><table class="table table-sm"><thead><tr><th>PLU</th><th>Sistema</th><th>Físico</th><th>Diferencia</th></tr></thead><tbody id="reg92-tabla"></tbody></table></div>
+</section>

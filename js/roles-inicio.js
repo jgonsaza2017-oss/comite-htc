@@ -22,8 +22,28 @@ HTC.Auth = (() => {
 
   let auditorPreseleccionado = null; // { carril: 'AUDITOR_1' | 'AUDITOR_2', nombre: 'JOHAN' | 'OSCAR' }
   let sesionUsuario = null;
+  let catalogo92 = null;
+  function sedesAutorizadas92(zona, soloOperativas = true) {
+    if (!catalogo92 || !HTC.GoogleAuth.approved() || catalogo92.sub !== HTC.GoogleAuth.usuario()?.sub) return [];
+    return catalogo92.zonas.filter(z => (!zona || z.zona === zona) && (!soloOperativas || z.operativa === true)).flatMap(z => z.sedes);
+  }
+  function sedesPerfilEjecucion92(){
+    if(sesionUsuario?.tipo==='REGIONAL')return sedesAutorizadas92('REGIONAL');
+    if(sesionUsuario?.tipo==='AUDITOR_BOGOTA')return sedesAutorizadas92('BOGOTA');
+    return [];
+  }
+  async function consultarCatalogo92() {
+    const sub = HTC.GoogleAuth.usuario()?.sub;
+    catalogo92 = null;
+    if (!sub || !HTC.GoogleAuth.approved()) throw Error('Sin acceso');
+    const r = await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'catalogo_ejecucion92'})});
+    const d = await r.json();
+    if (!r.ok || !d.ok || !Array.isArray(d.zonas) || !HTC.GoogleAuth.approved() || HTC.GoogleAuth.usuario()?.sub !== sub) throw Error('Catálogo no autorizado');
+    catalogo92 = {sub, zonas:d.zonas.map(z=>({zona:z.zona,operativa:z.operativa===true,sedes:Array.isArray(z.sedes)?z.sedes.filter(t=>(z.zona==='BOGOTA'?TIENDAS_BOGOTA:z.zona==='REGIONAL'?TIENDAS_REGIONALES:[]).includes(t)):[]}))};
+    return catalogo92.zonas;
+  }
 
-  function seleccionarAuditorBase(carril, nombre) {
+  async function seleccionarAuditorBase(carril, nombre) {
     if(!HTC.GoogleAuth.canUse(carril))return;
     auditorPreseleccionado = { carril, nombre };
 
@@ -41,6 +61,13 @@ HTC.Auth = (() => {
     }
 
     const bloqueAmb = document.getElementById('bloqueSelectorAmbiente');
+    if (bloqueAmb) bloqueAmb.classList.add('d-none');
+    try { await consultarCatalogo92(); } catch(e) { return alert('No se pudieron verificar tus tiendas autorizadas.'); }
+    if (auditorPreseleccionado?.carril !== carril) return;
+    const bog=document.getElementById('btnAmbienteBogota92');
+    const reg=document.getElementById('btnDesplegarRegionales');
+    if(bog) bog.classList.toggle('d-none',!sedesAutorizadas92('BOGOTA',false).length);
+    if(reg) reg.classList.toggle('d-none',!sedesAutorizadas92('REGIONAL',false).length);
     if (bloqueAmb) bloqueAmb.classList.remove('d-none');
   }
 
@@ -50,7 +77,7 @@ HTC.Auth = (() => {
     if (!bloqueReg || !selReg) return;
 
     selReg.innerHTML = '<option value="">-- Elige sede regional --</option>' +
-      TIENDAS_REGIONALES.map(t => `<option value="${t}">${t}</option>`).join('');
+      sedesAutorizadas92('REGIONAL',false).map(t => `<option value="${t}">${t}</option>`).join('');
     bloqueReg.classList.remove('d-none');
     selReg.focus();
   }
@@ -70,7 +97,7 @@ HTC.Auth = (() => {
     }
     const selReg = document.getElementById('selectTiendaRegionalInicio');
     const tiendaRegional = (selReg ? selReg.value : '').trim().toUpperCase();
-    if (!tiendaRegional || !TIENDAS_REGIONALES.includes(tiendaRegional)) {
+    if (!tiendaRegional || !sedesAutorizadas92('REGIONAL').includes(tiendaRegional)) {
       alert('Selecciona una de las 14 tiendas regionales para continuar.');
       if (selReg) selReg.focus();
       return;
@@ -85,6 +112,11 @@ HTC.Auth = (() => {
       try{if((await HTC.Storage.pendientes()).length && !await HTC.Storage.procesarCola())return alert('Sincroniza primero los pendientes del carril 1.');}catch(e){return alert('No se pudo comprobar la cola local.');}
     }
     if(carril.startsWith('AUDITOR_')?!['AUDITOR_BOGOTA','REGIONAL'].includes(tipo):tipo!=='COMITE')return alert('Módulo no autorizado');
+    if(carril.startsWith('AUDITOR_')) {
+      try { await consultarCatalogo92(); } catch(e) { return alert('No se pudieron verificar tus permisos.'); }
+      if(tipo==='AUDITOR_BOGOTA'&&!sedesAutorizadas92('BOGOTA').length)return alert('Sin tiendas operativas autorizadas.');
+      if(tipo==='REGIONAL'&&!sedesAutorizadas92('REGIONAL').includes(tiendaRegionalAsignada))return alert('Tienda regional aún no habilitada.');
+    }
     sesionUsuario = {
       tipo, // 'AUDITOR_BOGOTA' | 'REGIONAL' | 'COMITE'
       carril, // 'AUDITOR_1' | 'AUDITOR_2' | nombre miembro comité
@@ -99,7 +131,7 @@ HTC.Auth = (() => {
     if (typeof identificarUsuario === 'function') {
       await identificarUsuario(carril);
     }
-    if (tipo === 'AUDITOR_BOGOTA') {
+    if (['AUDITOR_BOGOTA','REGIONAL'].includes(tipo)) {
       aplicarFiltroTiendasPorRol();
     }
   }
@@ -118,6 +150,7 @@ HTC.Auth = (() => {
   function cerrarSesionPerfil() {
     sessionStorage.removeItem('htc_sesion_activa');
     sesionUsuario = null;
+    catalogo92 = null;
     auditorPreseleccionado = null;
 
     document.getElementById('bloqueSelectorAmbiente')?.classList.add('d-none');
@@ -133,29 +166,15 @@ HTC.Auth = (() => {
   }
 
   function aplicarFiltroTiendasPorRol() {
-    if (sesionUsuario?.tipo !== 'AUDITOR_BOGOTA') return;
+    if (!['AUDITOR_BOGOTA','REGIONAL'].includes(sesionUsuario?.tipo)) return;
 
+    const permitidas = sedesPerfilEjecucion92();
     const selects = document.querySelectorAll('select[id*="Tienda"], select[id*="Sucursal"], #selectTiendaPistoleo, #txtTiendaPistoleo');
     selects.forEach(sel => {
-      if (!sel || sel.id === 'selectTiendaRegionalInicio') return;
-      const opcionesExistentes = new Set(Array.from(sel.options).map(o => o.value.trim().toUpperCase()));
-      TIENDAS_BOGOTA.forEach(tienda => {
-        if (!opcionesExistentes.has(tienda)) {
-          const opt = document.createElement('option');
-          opt.value = tienda;
-          opt.textContent = tienda;
-          sel.appendChild(opt);
-        }
-      });
-
+      if (sel.id === 'selectTiendaRegionalInicio') return;
       Array.from(sel.options).forEach(opt => {
-        const val = opt.value.trim().toUpperCase();
-        if (!val || val === 'TODAS') return;
-        const esReg = TIENDAS_REGIONALES.includes(val);
-        const esBog = TIENDAS_BOGOTA.includes(val);
-        if (esReg || esBog) {
-          opt.hidden = !esBog;
-        }
+        const val=opt.value.trim().toUpperCase();
+        if(val && val!=='TODAS' && !permitidas.includes(val))opt.remove();
       });
     });
   }
@@ -163,8 +182,9 @@ HTC.Auth = (() => {
   async function verificarRespaldosRecuperables() {
     const contenedor = document.getElementById('alertaRecuperacionLocal');
     if (!contenedor || !window.HTC?.Storage || !HTC.GoogleAuth.approved() || !HTC.GoogleAuth.usuario().role.startsWith("AUDITOR_")) return;
+    try { await consultarCatalogo92(); } catch(e) { contenedor.innerHTML=''; return; }
     const sesiones = await HTC.Storage.listarSesionesLocales();
-    const activas = sesiones.filter(s => s && !s.cierreConfirmado92 && s.sesion && Array.isArray(s.sesion.items) && s.sesion.items.length > 0 && TIENDAS_BOGOTA.includes(String(s.sucursal).trim().toUpperCase()));
+    const activas = sesiones.filter(s => s && !s.cierreConfirmado92 && s.sesion && Array.isArray(s.sesion.items) && s.sesion.items.length > 0 && sedesAutorizadas92().includes(String(s.sucursal).trim().toUpperCase()));
     if (!activas.length) {
       contenedor.innerHTML = '';
       return;
@@ -183,6 +203,9 @@ HTC.Auth = (() => {
   }
 
   async function retomarConteoLocal(sucursal) {
+    try { await consultarCatalogo92(); } catch(e) { return alert('No se pudieron verificar tus permisos.'); }
+    if(!sedesAutorizadas92().includes(sucursal))return alert('Sede no autorizada');
+    if(sesionUsuario&&!sedesPerfilEjecucion92().includes(sucursal))return alert('Selecciona primero la zona del respaldo.');
     const sesion = await HTC.Storage.recuperarSesion(sucursal);
     if (!sesion) return alert('No hay respaldo disponible');
     if (!sesionUsuario) {
@@ -190,9 +213,10 @@ HTC.Auth = (() => {
       if (!['AUDITOR 1','AUDITOR 2'].includes(aud)) return alert('Selecciona tu perfil antes de recuperar.');
       if (!HTC.GoogleAuth.canUse(aud.replace(' ','_'))) return alert('Respaldo de otro carril');
       if (!confirm('Recuperar como '+aud+'?')) return;
-      await iniciarPerfil('AUDITOR_BOGOTA', aud.replace(' ','_'), aud==='AUDITOR 1'?'JOHAN':'OSCAR');
+      const regional=TIENDAS_REGIONALES.includes(sucursal);
+      await iniciarPerfil(regional?'REGIONAL':'AUDITOR_BOGOTA', aud.replace(' ','_'), aud==='AUDITOR 1'?'JOHAN':'OSCAR',regional?sucursal:'');
     }
-    if (!HTC.GoogleAuth.canUse(HTC.Auth.getUsuarioActual()?.carril)) return;
+    if (!HTC.GoogleAuth.canUse(HTC.Auth.getUsuarioActual()?.carril)||!sedesPerfilEjecucion92().includes(sucursal)) return;
     if (sesion && typeof sesionPistoleo !== 'undefined') {
       sesionPistoleo = sesion;
       if(typeof restaurarMarcasSesion92_==='function')restaurarMarcasSesion92_();
@@ -206,6 +230,9 @@ HTC.Auth = (() => {
 
   return {
     TIENDAS_BOGOTA,
+    sedesAutorizadas92,
+    sedesPerfilEjecucion92,
+    consultarCatalogo92,
     TIENDAS_REGIONALES,
     seleccionarAuditorBase,
     mostrarSelectorTiendasRegionales,

@@ -17,7 +17,7 @@ var intervaloSyncPistoleo = window.intervaloSyncPistoleo || null;
 var soloObsolescenciaActivo = HTC.Local.getItem('htc_solo_obsolescencia') === '1';
 var tecladoManualBarraActivo = false;
 
-const cumpleFiltroModoPistoleo = (it) => !soloObsolescenciaActivo || Number(it.dias || 0) >= MIN_DIAS_COMITE;
+const cumpleFiltroModoPistoleo = (it) => sesionPistoleo?.alcance92?.tipo==='CICLICO' || !soloObsolescenciaActivo || Number(it.dias || 0) >= MIN_DIAS_COMITE;
 
 const repararCodificacionTextoHTC = (txt) => String(txt || '')
   .replace(/Ã³/g, 'ó').replace(/Ã“/g, 'Ó').replace(/Ã±/g, 'ñ').replace(/Ã‘/g, 'Ñ')
@@ -28,6 +28,9 @@ const normSuc = (n) => {
   const limpio = repararCodificacionTextoHTC(n);
   const base = typeof normalizarSucursalHTC === 'function' ? normalizarSucursalHTC(limpio) : limpio.trim().toUpperCase().replace(/\s+/g, ' ');
   if (!base) return '';
+  if(base==='ZIPAQUIRÁ')return 'ZIPAQUIRA';
+  if(base==='UBATÉ')return 'UBATE';
+  if(base==='LA GRAN VÍA')return 'LA GRAN VIA';
   if (/^(LTE VICTORIA|LA VICTORIA)$/.test(base)) return 'LTE LA VICTORIA';
   if (/^(BOSA HOLANDA)$/.test(base)) return 'LTE BOSA HOLANDA';
   if (/^(PLAZA DE LAS AMERICAS|CC PLAZA AMERICAS)$/.test(base)) return 'CC PLAZA DE LAS AMERICAS';
@@ -104,26 +107,9 @@ function confirmarDisparoDesdeBarra(esBotonManual = false) {
 function poblarTodasLasTiendasPistoleo() {
   const sel = document.getElementById('txtTiendaPistoleo');
   if (!sel) return;
-  const actual = normSuc(sel.value || sesionPistoleo?.sucursal || HTC.Local.getItem('htc_tienda_activa') || '');
+  const actual = normSuc(sel.value || sesionPistoleo?.sucursal || HTC.Auth.getUsuarioActual()?.tiendaRegional || HTC.Local.getItem('htc_tienda_activa') || '');
 
-  const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
-  const soloRegional = perfil?.tipo === 'REGIONAL';
-
-  const sedesBogota = window.HTC?.Auth?.TIENDAS_BOGOTA || [
-    'SANTA LIBRADA', 'YOMASA', 'DIANA TURBAY', 'UNISUR 1', 'UNISUR 2',
-    'ALTAVISTA', 'CENTRO PORVENIR', 'SUBA RINCÓN', 'LUCERO',
-    'CC ATALAYAS', 'ATALAYAS 2', 'CENTRO MAYOR', 'CC PLAZA DE LAS AMÉRICAS',
-    'CC TINTAL', 'RESTREPO 2', 'RESTREPO 3', 'JUAN REY',
-    'LTE LA VICTORIA', 'BOSA JARDÍN', 'EL ENSUEÑO', 'LTE BOSA HOLANDA'
-  ];
-
-  const sedesRegionales = window.HTC?.Auth?.TIENDAS_REGIONALES || [
-    'SANTO DOMINGO', 'ARMENIA 2', 'ZIPAQUIRA', 'SIMIJACA', 'UBATE',
-    'LA GRAN VIA', 'RIOHACHA', 'BELLO', 'BUGA', 'ANAPOIMA',
-    'CIRCASIA', 'GIRARDOT', 'TOCAIMA', 'LA MESA 2'
-  ];
-
-  const basePermitida = soloRegional ? sedesRegionales : sedesBogota;
+  const basePermitida = HTC.Auth.sedesPerfilEjecucion92();
   const tiendasSet = new Set(basePermitida.map(normSuc).filter(Boolean));
 
   const ordenadas = [...tiendasSet].sort((a, b) => a.localeCompare(b));
@@ -139,10 +125,7 @@ function seleccionarTiendaEnDropdown(nombreTienda) {
   const sel = document.getElementById('txtTiendaPistoleo');
   const norm = normSuc(nombreTienda);
   if (!sel || !norm) return;
-  if (![...sel.options].some(o => o.value === norm)) {
-    const opt = document.createElement('option');
-    opt.value = norm; opt.textContent = norm; sel.appendChild(opt);
-  }
+  if (!HTC.Auth.sedesPerfilEjecucion92().includes(norm) || ![...sel.options].some(o => o.value === norm)) return;
   sel.value = norm;
   HTC.Local.setItem('htc_tienda_activa', norm);
 }
@@ -166,7 +149,7 @@ async function leerRespaldoSeguro92_(sucursal) {
 
 async function cambiarTiendaActivaPistoleo(valor) {
   const suc = normSuc(valor);
-  if (!suc) return;
+  if (!suc || !HTC.Auth.sedesPerfilEjecucion92().includes(suc)) return;
   if (sesionPistoleo && normSuc(sesionPistoleo.sucursal) && normSuc(sesionPistoleo.sucursal) !== suc) {
     try { HTC.Local.setItem(claveSesionPorSede(sesionPistoleo.sucursal), JSON.stringify({...sesionPistoleo,items:sesionPistoleo.items.map(({foto1,foto2,...resto})=>resto)})); } catch(e) { console.warn(e); }
     if (!window.HTC?.Storage || !await guardarSesionPistoleoLocal()) {
@@ -333,12 +316,29 @@ function recalcularFisicoItem(item) {
   item.cantFisica = Math.min(Number(item.cantTeorica || 0), Math.max(sumaAud, (item.serialesEscaneados || []).length, Number(item.cantFisica || 0), minPorBaja));
 }
 
+// 12-A9: impedir que una recuperación amplíe o reduzca el alcance fijado.
+function firmaAlcanceLocal92_(s) {
+  const a=s?.alcance92;
+  if(a==null || (a.tipo==='TOTAL' && Array.isArray(a.codigos) && !a.codigos.length))return 'TOTAL';
+  if(a.tipo!=='CICLICO'||!Array.isArray(a.codigos)||!a.codigos.length)throw Error('Alcance local inválido');
+  const codigos=a.codigos.map(normalizarClavePistoleo).sort();
+  const items=(s.items||[]).map(i=>normalizarClavePistoleo(i.codigo)).sort();
+  if(codigos.some(c=>!c)||new Set(codigos).size!==codigos.length||JSON.stringify(codigos)!==JSON.stringify(items))throw Error('Alcance local incompleto o duplicado');
+  return JSON.stringify(codigos);
+}
+function verificarAlcanceLocal92_(base,entrante){
+  const a=firmaAlcanceLocal92_(base),b=firmaAlcanceLocal92_(entrante);
+  if(a!==b)throw Error('No se pueden mezclar alcances de inventario distintos');
+  return a!=='TOTAL';
+}
 function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
-  if (!base) { if (entrante) entrante.sucursal = normSuc(entrante.sucursal); return entrante; }
-  if (!entrante) { base.sucursal = normSuc(base.sucursal); return base; }
+  if (!base) { if (entrante) { firmaAlcanceLocal92_(entrante); entrante.sucursal = normSuc(entrante.sucursal); } return entrante; }
+  if (!entrante) { firmaAlcanceLocal92_(base); base.sucursal = normSuc(base.sucursal); return base; }
   const sucBase = normSuc(base.sucursal), sucEntrante = normSuc(entrante.sucursal);
   if (sucBase && sucEntrante && sucBase !== sucEntrante) return base;
+  if(base.auditoriaId92&&entrante.auditoriaId92&&base.auditoriaId92!==entrante.auditoriaId92)throw Error('No se pueden mezclar auditorías distintas');
 
+  const ciclico92=verificarAlcanceLocal92_(base,entrante);
   const mapa = new Map();
   const unir = (it) => {
     const cod = normalizarClavePistoleo(String(it.codigo || '').split('(')[0]);
@@ -411,7 +411,8 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
   const sobMapa = new Map();
   [...(base.sobrantes || []), ...(entrante.sobrantes || [])].forEach(s => {
     const cSob = normalizarClavePistoleo(s.codigo), sSob = normalizarClavePistoleo(s.serial), key = `${cSob}|${sSob}`;
-    if (sobrantesEliminadosLocal.has(key) || codsOk.has(cSob) || sersOk.has(sSob) || sersOk.has(cSob)) return;
+    if (ciclico92 && !codsOk.has(cSob)) throw Error('Sobrante fuera del alcance cíclico');
+    if (sobrantesEliminadosLocal.has(key) || (!ciclico92 && codsOk.has(cSob)) || sersOk.has(sSob) || sersOk.has(cSob)) return;
     if (!sobMapa.has(key)) sobMapa.set(key, { ...s, codigo: cSob, serial: sSob });
     else { const prev = sobMapa.get(key); prev.sobrante = Math.max(Number(prev.sobrante || 0), Number(s.sobrante || 0)); prev.costoUnit = Number(s.costoUnit || prev.costoUnit || 0); prev.valorSobrante = prev.sobrante * prev.costoUnit; }
   });
@@ -421,6 +422,7 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
 
   const consolidada={
     ...base, ...entrante, sucursal: sucEntrante || sucBase,
+    ...((base.auditoriaId92||entrante.auditoriaId92)?{auditoriaId92:base.auditoriaId92||entrante.auditoriaId92}:{}),
     auditor: base.auditor || entrante.auditor, marcasLocales92: base.marcasLocales92 || {},
     razonSocial: normCat(entrante.razonSocial || base.razonSocial || HTC.Local.getItem('htc_razon_social_activa') || ''),
     mitadesCargadas: [...new Set([...(base.mitadesCargadas || []), ...(entrante.mitadesCargadas || []), base.auditor, entrante.auditor].filter(Boolean))],
@@ -434,15 +436,23 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
 // 5. INICIALIZACIÓN, AUTO-RECUPERACIÓN DE SESIÓN Y SINCRONIZACIÓN EN VIVO
 // ============================================================================
 async function inicializarModuloPistoleo() {
+  try { await HTC.Auth.consultarCatalogo92(); } catch(e) { poblarTodasLasTiendasPistoleo(); return alert('No se pudieron verificar las tiendas autorizadas.'); }
+  if(sesionPistoleo && !HTC.Auth.sedesPerfilEjecucion92().includes(normSuc(sesionPistoleo.sucursal))) {
+    // Detach only the in-memory view; persisted backups remain intact.
+    sesionPistoleo=null;restaurarMarcasSesion92_();
+    document.getElementById('zonaTrabajoPistoleo')?.classList.add('d-none');
+    document.getElementById('panelFotoInmediataPistoleo')?.classList.add('d-none');
+  }
   if (!sesionPistoleo?.items?.length) {
-    const tiendaAct = normSuc(HTC.Local.getItem('htc_tienda_activa') || '');
-    if(tiendaAct){
+    const tiendaAct = normSuc(HTC.Auth.getUsuarioActual()?.tiendaRegional || HTC.Local.getItem('htc_tienda_activa') || '');
+    if(tiendaAct && HTC.Auth.sedesPerfilEjecucion92().includes(tiendaAct)){
       try {
         const rec=await leerRespaldoSeguro92_(tiendaAct);
         if(rec?.items?.length){sesionPistoleo=rec;restaurarMarcasSesion92_();}
       } catch(e){HTC.Storage.fail(e);alert('No se pudo recuperar el respaldo local. No se reemplazará por una copia incompleta.');return;}
     }
   }
+  montarSelectorAlcance92_();
   restaurarAuditorActivoUI();
   setTimeout(poblarTodasLasTiendasPistoleo, 800);
   aplicarEtiquetasMinDiasPistoleo();
@@ -486,13 +496,37 @@ function obtenerCampoFilaLike(cleanObj, posiblesClaves) {
   return '';
 }
 
+// 12-A6: prevalidación de alcance cíclico, sin alterar una sesión activa.
+function prepararVistaCiclica92_(items, texto) {
+  const seleccion=String(texto||'').split(/[\s,;]+/).map(normalizarClavePistoleo).filter(Boolean);
+  if(!seleccion.length)throw Error('Ingrese los PLU del ciclo');
+  if(new Set(seleccion).size!==seleccion.length)throw Error('PLU repetido en el ciclo');
+  const mapa=new Map(items.map(i=>[normalizarClavePistoleo(i.codigo),i]));
+  if(seleccion.some(c=>!mapa.has(c)))throw Error('PLU seleccionado no existe en el maestro LIKE');
+  const elegidos=seleccion.map(c=>mapa.get(c));
+  return {codigos:seleccion,referencias:elegidos.length,unidades:elegidos.reduce((n,i)=>n+Number(i.cantTeorica||0),0)};
+}
+function montarSelectorAlcance92_(){
+  const archivo=document.getElementById('inputExcelLike');
+  if(!archivo||document.getElementById('tipoInventario92'))return;
+  const panel=document.createElement('div');panel.className='border rounded p-2 mt-2';
+  panel.innerHTML='<label for="tipoInventario92" class="form-label small fw-bold">Alcance de nueva auditoría</label><select id="tipoInventario92" class="form-select form-select-sm"><option value="TOTAL">Inventario total (flujo actual)</option><option value="CICLICO">Inventario cíclico</option></select><div id="panelCiclico92" hidden><label for="plusCiclico92" class="form-label small mt-2">PLU separados por espacios, comas o líneas</label><textarea id="plusCiclico92" class="form-control form-control-sm" rows="3"></textarea><small class="text-muted">Se abrirá una auditoría limitada a los PLU seleccionados.</small></div>';
+  archivo.insertAdjacentElement('afterend',panel);
+  const tipo=panel.querySelector('#tipoInventario92');
+  tipo.addEventListener('change',()=>{panel.querySelector('#panelCiclico92').hidden=tipo.value!=='CICLICO';});
+}
+
 function subirYUnirMitadLike() {
   const file = document.getElementById('inputExcelLike')?.files[0];
+  const tipo92=document.getElementById('tipoInventario92')?.value||'TOTAL';
+  const seleccion92=document.getElementById('plusCiclico92')?.value||'';
   const auditorMitad = obtenerAuditorActivoPistoleo();
   const razonSocialSel = normCat(document.getElementById('selRazonSocialPistoleo')?.value || '');
   let tiendaNombre = normSuc(document.getElementById('txtTiendaPistoleo')?.value || '');
   const msg = document.getElementById('msgCargaLike');
 
+  if (!HTC.Auth.sedesPerfilEjecucion92().includes(tiendaNombre)) { msg.innerText='Selecciona una sede autorizada.'; return; }
+  if(tipo92==='CICLICO'&&!file){msg.innerText='Selecciona el Excel LIKE para abrir el ciclo.';return;}
   if (!file) { msg.innerText = '📡 Unificando avances actuales desde Google Sheets...'; unirseASesionVivo(); return; }
 
   msg.innerText = `Leyendo base total de ${auditorMitad} y cruzando avances...`;
@@ -550,8 +584,15 @@ function subirYUnirMitadLike() {
         } else { mapa[codigo].cantTeorica += cantFila; }
       });
 
-      const items = Object.values(mapa);
+      let items = Object.values(mapa);
       if (!items.length) { msg.innerText = '⚠️ No se encontraron productos válidos en ese Excel.'; return; }
+      let alcance92;
+      if(tipo92==='CICLICO'){
+        const alcance=prepararVistaCiclica92_(items,seleccion92);
+        if(!window.confirm(`Abrir ciclo de ${alcance.referencias} PLU y ${alcance.unidades} unidades teóricas?`))return;
+        alcance92={tipo:'CICLICO',codigos:alcance.codigos};
+        items=items.filter(i=>alcance92.codigos.includes(normalizarClavePistoleo(i.codigo)));
+      }
 
       let precioAviso='';
       try {
@@ -565,27 +606,36 @@ function subirYUnirMitadLike() {
       seleccionarTiendaEnDropdown(sucursalFinal);
       if (rsDetectada) HTC.Local.setItem('htc_razon_social_activa', rsDetectada);
 
-      let sesionNueva = { minDias:120, sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
+      let sesionNueva = { ...(alcance92?{alcance92}:{}), minDias:120, sucursal: sucursalFinal, razonSocial: rsDetectada, auditor: auditorMitad, mitadesCargadas: [auditorMitad], items, sobrantes: [], cruces: [] };
       const baseImportada = JSON.parse(JSON.stringify(sesionNueva));
       const sesionPrevia = (sesionPistoleo && normSuc(sesionPistoleo.sucursal) === sucursalFinal)
         ? sesionPistoleo
         : await leerRespaldoSeguro92_(sucursalFinal);
       if(sesionPistoleo && normSuc(sesionPistoleo.sucursal)!==sucursalFinal && !await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado");
+      const origenApertura=sesionPistoleo, subApertura=HTC.GoogleAuth.usuario()?.sub;
+      const vigenteApertura=()=>HTC.GoogleAuth.approved()&&HTC.GoogleAuth.usuario()?.sub===subApertura&&sesionPistoleo===origenApertura&&obtenerAuditorActivoPistoleo()===auditorMitad&&normSuc(document.getElementById('txtTiendaPistoleo')?.value)===sucursalFinal;
+      if(!navigator.onLine||!vigenteApertura())throw Error('La apertura requiere conexión y sesión vigente');
+      const pedirApertura=async body=>{const r=await apiFetch(API_URL,{method:'POST',body:JSON.stringify(body)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(!d.ok)throw Error(d.error||'Apertura no confirmada');return d;};
+      const prep=await pedirApertura({accion:'preparar_apertura92',sucursal:sucursalFinal});
+      if(!vigenteApertura()||prep.sucursal!==sucursalFinal||! /^[a-f0-9]{64}$/.test(prep.baseApertura92||''))throw Error('Apertura no verificable');
+      if(sesionPrevia&&(!prep.activa||String(sesionPrevia.auditoriaId92||'')!==String(prep.auditoriaId92||'')))throw Error('Respaldo local de otra auditoría; no se mezcló ni eliminó');
+      if(sesionPrevia)verificarAlcanceLocal92_(sesionPrevia,baseImportada);
+      baseImportada.auditoriaId92=prep.auditoriaId92||'';
+      const apertura=await pedirApertura({accion:'iniciar_sesion_vivo',sesion:baseImportada,eventId:HTC.Storage.id(),baseApertura92:prep.baseApertura92});
+      if(!vigenteApertura()||!apertura.sesion||normSuc(apertura.sesion.sucursal)!==sucursalFinal||(!prep.activa&&!apertura.sesion.auditoriaId92)||(prep.activa&&String(apertura.sesion.auditoriaId92||'')!==String(prep.auditoriaId92||'')))throw Error('Apertura no confirmada en esta pantalla; recupera desde nube');
       if(!sesionPistoleo || normSuc(sesionPistoleo.sucursal)!==sucursalFinal){sesionPistoleo=sesionPrevia;restaurarMarcasSesion92_();}
+      sesionNueva.auditoriaId92=apertura.sesion.auditoriaId92||'';
       if (sesionPrevia && normSuc(sesionPrevia.sucursal) === sucursalFinal) {sesionNueva.minDias=sesionPrevia.minDias||120;sesionNueva = consolidarSesionesInventarioTotal(sesionPrevia, sesionNueva);}
 
-      sesionPistoleo = sesionNueva;
-      guardarSesionPistoleoLocal();
+      sesionPistoleo = consolidarSesionesInventarioTotal(sesionNueva,apertura.sesion,true);
+      if(!await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado; recupera desde nube");
       restaurarUIPistoleo();
       if (typeof poblarSucursales === 'function') poblarSucursales();
       const und = items.reduce((a, b) => a + Number(b.cantTeorica || 0), 0);
       msg.innerText = `✅ Base cargada (${auditorMitad}): ${items.length} refs (${und} und.) en ${sesionPistoleo.sucursal}. · Maestro: ${crucePrecio.matched}/${crucePrecio.total} PLU en archivo${precioAviso}`;
       enfocarPistola();
 
-      try {
-        await HTC.Storage.encolar({accion:'iniciar_sesion_vivo',sesion:baseImportada});
-        if (!await HTC.Storage.procesarCola()) msg.innerText += ' · Pendiente de confirmar en nube';
-      } catch (errSync) { HTC.Storage.fail(errSync); msg.innerText += ' · Sin confirmar en nube'; }
+      msg.innerText += " · Apertura confirmada en nube";
     } catch (err) { msg.innerText = '⚠️ Error al leer el Excel: ' + (err?.message || 'formato inválido.'); }
   };
   reader.readAsArrayBuffer(file);
@@ -594,6 +644,7 @@ function subirYUnirMitadLike() {
 async function unirseASesionVivo() {
   const msg = document.getElementById('msgCargaLike');
   const sucSel = normSuc(document.getElementById('txtTiendaPistoleo')?.value || sesionPistoleo?.sucursal || '');
+  if(!HTC.Auth.sedesPerfilEjecucion92().includes(sucSel))return alert('Sede no autorizada');
   msg.innerText = '📡 Conectando y cruzando avances desde Google Sheets...';
   try {
     if (!sucSel) { msg.innerText = "Selecciona una sede antes de consultar."; return; }
@@ -628,21 +679,23 @@ function enviarDisparoEnVivo(payload) {
   const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
 
   const eventId = HTC.Storage.id();
-  const body = {accion:'sync_disparo_vivo',sucursal:normSuc(sesionPistoleo.sucursal),auditor:aud,...payload,eventId};
+  const body = {accion:'sync_disparo_vivo',sucursal:normSuc(sesionPistoleo.sucursal),auditor:aud,...payload,eventId,auditoriaId92:sesionPistoleo.auditoriaId92||''};
   HTC.Storage.encolar(body).then(() => {
     if (payload.codigo && ['ITEM_OK','DESHACER_ITEM','SOBRANTE','ELIMINAR_SOB'].includes(payload.tipo)) return HTC.Storage.encolarLectura({
-      sucursal:body.sucursal,carril:aud.replace(/\s+/g,'_'),auditor:perfil?.nombre||aud,codigo:payload.codigo,descripcion:payload.descripcion||'',delta:['DESHACER_ITEM','ELIMINAR_SOB'].includes(payload.tipo)?-1:1,modo:payload.modo||'PISTOLA',estado:payload.estado||'',observacion:payload.observacion||''});
+      sucursal:body.sucursal,auditoriaId92:body.auditoriaId92,carril:aud.replace(/\s+/g,'_'),auditor:perfil?.nombre||aud,codigo:payload.codigo,descripcion:payload.descripcion||'',delta:['DESHACER_ITEM','ELIMINAR_SOB'].includes(payload.tipo)?-1:1,modo:payload.modo||'PISTOLA',estado:payload.estado||'',observacion:payload.observacion||''});
   }).catch(HTC.Storage.fail);
 }
 
 function fusionarProgresoEnVivo(remoto) {
-  if (!sesionPistoleo || !remoto || normSuc(remoto.sucursal) !== normSuc(sesionPistoleo.sucursal)) return;
+  if(reinicioEnCurso92)return;
+  if (!sesionPistoleo || !remoto || normSuc(remoto.sucursal) !== normSuc(sesionPistoleo.sucursal) || !HTC.Auth.sedesPerfilEjecucion92().includes(normSuc(remoto.sucursal))) return;
   const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.fisicoPorAuditor, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado, i.precioVenta, i.versionPrecio, i.ivaMaestro, i.fuentePrecio, i.precioLike]), sobrantes: s.sobrantes, cruces: s.cruces });
   const antes = firma(sesionPistoleo);
+  const idAntes=sesionPistoleo.auditoriaId92;
   const diasAntes=MIN_DIAS_COMITE;
   sesionPistoleo = consolidarSesionesInventarioTotal(sesionPistoleo, remoto, true);
   aplicarCriterioSesion92_(remoto.minDias);
-  if (antes !== firma(sesionPistoleo)||diasAntes!==MIN_DIAS_COMITE) {
+  if (antes !== firma(sesionPistoleo)||diasAntes!==MIN_DIAS_COMITE||idAntes!==sesionPistoleo.auditoriaId92) {
     guardarSesionPistoleoLocal();
     actualizarKPIsPistoleo();
     const txtBusq = document.getElementById('inputBuscarPistoleado')?.value || '';
@@ -670,11 +723,14 @@ function alternarPedirFotos120() {
 function actualizarBotonSoloObsUI() {
   const btn = document.getElementById('btnModoSoloObs');
   if (!btn) return;
+  btn.disabled=sesionPistoleo?.alcance92?.tipo==='CICLICO';
+  if(btn.disabled){btn.innerText='Inventario cíclico';return;}
   btn.className = soloObsolescenciaActivo ? 'btn btn-warning text-dark btn-sm py-1 px-2 fw-bold rounded-pill border border-dark' : 'btn btn-outline-dark btn-sm py-1 px-2 fw-bold rounded-pill';
   btn.innerHTML = soloObsolescenciaActivo ? `🎯 Solo Obs. &ge;${MIN_DIAS_COMITE}d` : '🌐 Toda la tienda';
 }
 
 function alternarModoSoloObsolescencia() {
+  if(sesionPistoleo?.alcance92?.tipo==='CICLICO')return;
   soloObsolescenciaActivo = !soloObsolescenciaActivo;
   HTC.Local.setItem('htc_solo_obsolescencia', soloObsolescenciaActivo ? '1' : '0');
   actualizarBotonSoloObsUI();
@@ -708,9 +764,10 @@ async function aprobarMinDiasComite() {
   if(!sede){alert('Primero carga o recupera la auditoría.');aplicarEtiquetasMinDiasPistoleo();return;}
   if(!Number.isInteger(dias)||dias<1||dias>36500){alert('Introduce un número entero de días entre 1 y 36500.');return;}
   try {
-    const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'configurar_dias_vivo',sucursal:sede,minDias:dias})})).json();
+    const origen=sesionPistoleo;
+    const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'configurar_dias_vivo',sucursal:sede,auditoriaId92:origen.auditoriaId92||'',minDias:dias})})).json();
     if(!r.ok)throw Error('Cambio no confirmado por el servidor');
-    if(normSuc(sesionPistoleo?.sucursal)!==sede)return;
+    if(sesionPistoleo!==origen||normSuc(sesionPistoleo?.sucursal)!==sede)return;
     aplicarCriterioSesion92_(r.minDias);guardarSesionPistoleoLocal();actualizarKPIsPistoleo();
     if(typeof actualizarListaFotos92==='function' && vistaActual==='fotos')actualizarListaFotos92();
   }catch(e){alert('No se pudo guardar el criterio en la nube. Conserva el criterio anterior y vuelve a intentar.');aplicarEtiquetasMinDiasPistoleo();}
@@ -719,17 +776,36 @@ async function aprobarMinDiasComite() {
 
 const sincronizarYRefrescarLider = async () => { await unirseASesionVivo(); };
 
+var reinicioEnCurso92 = false;
 async function reiniciarSesionPistoleo() {
-  const sucActual = normSuc(sesionPistoleo?.sucursal || document.getElementById('txtTiendaPistoleo')?.value || '');
-  if (!confirm(`¿Borrar el conteo actual en memoria${sucActual ? ' de ' + sucActual : ''}?`)) return;
-  try { if(sucActual) await HTC.Storage.eliminarSesion(sucActual); } catch(e) { alert(e.message); return; }
-  if (sucActual) HTC.Local.removeItem(claveSesionPorSede(sucActual));
-  ['htc_sesion_pistoleo', 'htc_plus_foto_pedida', 'htc_seriales_deshechos', 'htc_ajustes_deshacer_plu', 'htc_sobrantes_eliminados'].forEach(k => HTC.Local.removeItem(k));
-  plusConFotoPedida.clear(); serialesDeshechosLocal.clear(); sobrantesEliminadosLocal.clear(); ajustesDeshacerPorPlu = {};
-  filtroFamiliaPistoleo = null; filtroCategoriaPistoleo = null; sesionPistoleo = null;
-  document.getElementById('zonaTrabajoPistoleo').classList.add('d-none');
-  document.getElementById('panelFotoInmediataPistoleo').classList.add('d-none');
-  document.getElementById('msgCargaLike').innerText = '';
+  if(reinicioEnCurso92)return;
+  const origen=sesionPistoleo, sucActual=normSuc(origen?.sucursal), id=origen?.auditoriaId92;
+  const sub=HTC.GoogleAuth.usuario()?.sub, carril=obtenerAuditorActivoPistoleo();
+  if(!HTC.GoogleAuth.approved()||!HTC.GoogleAuth.usuario()?.admin||!sub||!id||!sucActual||!navigator.onLine){alert('Reinicio requiere administrador, conexión y auditoría identificada. No se eliminó nada.');return;}
+  if(!confirm(`¿Descartar la auditoría activa de ${sucActual}, incluidos ambos carriles? Se conservará un respaldo remoto y no se borrarán fotografías físicas ni cierres históricos.`))return;
+  reinicioEnCurso92=true;
+  const zona=document.body, inertAnterior=zona.inert;
+  zona.inert=true;
+  const vigente=()=>HTC.GoogleAuth.approved()&&HTC.GoogleAuth.usuario()?.sub===sub&&obtenerAuditorActivoPistoleo()===carril&&sesionPistoleo===origen;
+  const pedir=async body=>{const r=await apiFetch(API_URL,{method:'POST',body:JSON.stringify(body)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(!d.ok)throw Error(d.error||'Servidor no confirmó');return d;};
+  try{
+    if(!await guardarSesionPistoleoLocal()||!vigente())throw Error('Respaldo local no confirmado');
+    const snapshot=JSON.stringify(origen);
+    if(!await HTC.Storage.procesarCola()||(await HTC.Storage.pendientes()).length||!vigente()||JSON.stringify(origen)!==snapshot)throw Error('Hay movimientos pendientes o cambios; vuelve a intentar');
+    const p=await pedir({accion:'preparar_reinicio92',sucursal:sucActual});
+    if(!vigente()||JSON.stringify(origen)!==snapshot||p.sucursal!==sucActual||p.auditoriaId92!==id||! /^[a-f0-9]{64}$/.test(p.huella||''))throw Error('La auditoría remota no coincide');
+    const r=await pedir({accion:'confirmar_reinicio92',sucursal:sucActual,auditoriaId92:id,huella:p.huella});
+    if(!vigente()||JSON.stringify(origen)!==snapshot||r.sucursal!==sucActual||r.auditoriaId92!==id||r.huella!==p.huella||!Number.isInteger(r.archivoFila)||r.archivoFila<2||!Number.isInteger(r.partes)||r.partes<1)throw Error('Comprobante no verificable; se conserva el respaldo local');
+    if(!await HTC.Storage.eliminarSesionDescartada92(sucActual,snapshot)||!vigente())throw Error('No se pudo retirar el respaldo local de forma segura');
+    if (sucActual) HTC.Local.removeItem(claveSesionPorSede(sucActual));
+    ['htc_sesion_pistoleo', 'htc_plus_foto_pedida', 'htc_seriales_deshechos', 'htc_ajustes_deshacer_plu', 'htc_sobrantes_eliminados'].forEach(k => HTC.Local.removeItem(k));
+    plusConFotoPedida.clear(); serialesDeshechosLocal.clear(); sobrantesEliminadosLocal.clear(); ajustesDeshacerPorPlu = {};
+    filtroFamiliaPistoleo = null; filtroCategoriaPistoleo = null; sesionPistoleo = null;
+    document.getElementById('zonaTrabajoPistoleo').classList.add('d-none');
+    document.getElementById('panelFotoInmediataPistoleo').classList.add('d-none');
+    document.getElementById('msgCargaLike').innerText = 'Conteo descartado y respaldado en el servidor. Carga una nueva base.';
+  }catch(e){alert('Reinicio no confirmado localmente: '+e.message);}
+  finally{zona.inert=inertAnterior;reinicioEnCurso92=false;}
 }
 
 function restaurarUIPistoleo() {
@@ -755,7 +831,14 @@ function reproducirBeep(tipo) {
   } catch (e) {}
 }
 
+// 12-A8: barrera de movimientos cíclicos, antes de activar la apertura.
+function permitePluCiclico92_(sesion,codigo) {
+  if(sesion?.alcance92?.tipo!=='CICLICO')return true;
+  const clave=normalizarClavePistoleo(codigo);
+  return !!clave && Array.isArray(sesion.alcance92.codigos) && sesion.alcance92.codigos.some(c=>normalizarClavePistoleo(c)===clave);
+}
 function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
+  if(reinicioEnCurso92)return;
   const lecturaNorm = normalizarClavePistoleo(valorRaw);
   const lecturaSinPar = normalizarClavePistoleo(String(valorRaw || '').split('(')[0]);
   if (!lecturaNorm || !sesionPistoleo) return;
@@ -765,6 +848,9 @@ function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
 
   const yaEscaneado = sesionPistoleo.items.find(x => (x.serialesEscaneados || []).some(s => normalizarClavePistoleo(s) === lecturaNorm));
   if (yaEscaneado) {
+    if(sesionPistoleo.alcance92?.tipo==='CICLICO'){
+      reproducirBeep('ALERTA'); alerta.className='alert alert-danger small'; alerta.textContent='Serial ya registrado; movimiento bloqueado.'; return;
+    }
     reproducirBeep('ALERTA');
     alerta.className = 'alert alert-danger small fw-bold mb-0 py-2 rounded-3 d-flex justify-content-between align-items-center gap-2';
     alerta.innerHTML = `<span>⚠️ <strong>SERIAL YA REGISTRADO:</strong> <code>${lecturaNorm}</code> (${yaEscaneado.descripcion}).</span>
@@ -775,6 +861,12 @@ function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
   const item = sesionPistoleo.items.find(x => (x.serialesTeoricos || []).some(s => normalizarClavePistoleo(s) === lecturaNorm))
     || sesionPistoleo.items.find(x => { const c = normalizarClavePistoleo(x.codigo); return c === lecturaNorm || (lecturaSinPar && c === lecturaSinPar); });
 
+  if ((!item || !permitePluCiclico92_(sesionPistoleo,item.codigo)) && sesionPistoleo.alcance92?.tipo==='CICLICO') {
+    reproducirBeep('ALERTA');
+    alerta.className='alert alert-warning small fw-bold mb-0 py-2 rounded-3';
+    alerta.textContent='PLU o serial fuera del alcance cíclico; no se registró movimiento.';
+    return;
+  }
   if (!item) {
     const sobExiste = sesionPistoleo.sobrantes.find(s => normalizarClavePistoleo(s.codigo) === lecturaNorm || normalizarClavePistoleo(s.serial) === lecturaNorm);
     reproducirBeep('ALERTA');
@@ -792,7 +884,7 @@ function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
     return;
   }
 
-  if (soloObsolescenciaActivo && Number(item.dias || 0) < MIN_DIAS_COMITE) {
+  if (!cumpleFiltroModoPistoleo(item)) {
     reproducirBeep('ALERTA');
     alerta.className = 'alert alert-warning small fw-bold mb-0 py-2 rounded-3';
     alerta.innerHTML = `🚫 <strong>OMITIDO (${item.dias}d):</strong> <code>${item.codigo}</code> tiene menos de ${MIN_DIAS_COMITE} días.`;
@@ -1010,7 +1102,7 @@ function abrirPanelFotoInmediata(item, serialDisparado = '') {
     if(/^data:image\/jpeg;base64,/.test(valor||'')){img.src=valor;continue;}
     if(!valor||valor==='OK')continue;
     img.alt='Consultando foto '+n+'...';
-    cargarEvidenciaPrivada92('consultar_foto_vivo',{sucursal:origen.sucursal,codigo:item.codigo,numFoto:n,referencia:valor}).then(data=>{if(sesionPistoleo===origen&&itemPistoleoFotoActual===item&&item[campo]===valor){img.src=data;}}).catch(()=>{if(sesionPistoleo===origen&&itemPistoleoFotoActual===item&&item[campo]===valor)img.alt='Foto vinculada; consulta no disponible';});
+    cargarEvidenciaPrivada92('consultar_foto_vivo',{sucursal:origen.sucursal,auditoriaId92:origen.auditoriaId92||'',codigo:item.codigo,numFoto:n,referencia:valor}).then(data=>{if(sesionPistoleo===origen&&itemPistoleoFotoActual===item&&item[campo]===valor){img.src=data;}}).catch(()=>{if(sesionPistoleo===origen&&itemPistoleoFotoActual===item&&item[campo]===valor)img.alt='Foto vinculada; consulta no disponible';});
   }
   document.getElementById('txtObsAdicional').value = item.obsAdicional || '';
   document.getElementById('msgFotoPistoleo').innerText = '';
@@ -1077,6 +1169,18 @@ function cancelarFotoInmediataPistoleo() {
   enfocarPistola();
 }
 
+// Reintento acotado de la misma captura: no genera otro ID tras perder la respuesta.
+async function subirCaptura92_(body, vigente){
+  const capturaId92=HTC.Storage.id(), sub=HTC.GoogleAuth.usuario()?.sub;
+  for(let intento=0;intento<2;intento++){
+    if(!vigente()||!navigator.onLine||!HTC.GoogleAuth.approved()||!sub||HTC.GoogleAuth.usuario()?.sub!==sub)throw Error('Captura conservada localmente');
+    try{
+      const r=await apiFetch(API_URL,{method:'POST',body:JSON.stringify({...body,capturaId92})});
+      if(!r.ok)throw Error('HTTP '+r.status);
+      return await r.json();
+    }catch(e){if(intento===1)throw e;}
+  }
+}
 async function capturarFotoPistoleoLocal(numFoto, inputEl) {
   const file = inputEl.files[0];
   if (!file || !itemPistoleoFotoActual) return;
@@ -1096,7 +1200,7 @@ async function capturarFotoPistoleoLocal(numFoto, inputEl) {
   if (msgEl) msgEl.innerText = `☁️ Subiendo Foto ${numFoto} del PLU ${itemObjetivo.codigo} a Drive...`;
   try {
     if(sesionPistoleo!==sesionOrigen)return;
-    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'subir_foto_directa', sucursal: normSuc(sesionPistoleo?.sucursal || 'HTC'), codigo: itemObjetivo.codigo, numFoto, base64Data: base64 }) })).json();
+    const res = await subirCaptura92_({ accion: 'subir_foto_directa', sucursal: normSuc(sesionOrigen.sucursal), auditoriaId92:sesionOrigen.auditoriaId92||'', codigo: itemObjetivo.codigo, numFoto, base64Data: base64 },()=>sesionPistoleo===sesionOrigen&&sesionOrigen.items.includes(itemObjetivo)&&itemObjetivo['foto'+numFoto]===base64);
     if(sesionPistoleo!==sesionOrigen||!sesionOrigen.items.includes(itemObjetivo)||itemObjetivo['foto'+numFoto]!==base64)return;
     if (res?.ok && res.fotoUrl) {
       const urlFinal = normalizarUrlFotoDrive(res.fotoUrl);
@@ -1327,7 +1431,7 @@ function mostrarSublistaPistoleo(tipo) {
         <div><span class="badge text-white" style="background:#7F50FF;">${s.codigo}</span> <strong class="ms-1">${s.descripcion}</strong>${s.serial ? `<div class="text-muted font-monospace" style="font-size:0.7rem;">Serial: ${s.serial}</div>` : ''}</div>
         <div class="d-flex align-items-center gap-1 flex-shrink-0">
           <span class="badge bg-info text-dark">+${s.sobrante}</span>
-          <button type="button" class="btn btn-warning text-dark btn-sm py-0 px-2 fw-bold" style="font-size:0.68rem;" onclick="abrirCruceSobrante(${idx})">🔄 Cruzar</button>
+          ${sesionPistoleo.alcance92?.tipo==='CICLICO'?'<small class="text-muted">Cruce no disponible en cíclico</small>':`<button type="button" class="btn btn-warning text-dark btn-sm py-0 px-2 fw-bold" style="font-size:0.68rem;" onclick="abrirCruceSobrante(${idx})">🔄 Cruzar</button>`}
           <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size:0.68rem;" onclick="eliminarSobranteIdx(${idx})">✕</button>
         </div>
       </div>`).join('');
@@ -1357,6 +1461,8 @@ function forzarSobranteManual(lectura, codigoRef) {
 }
 
 function registrarSobrante(codigo, descripcion, serial, costoUnit) {
+  if(!permitePluCiclico92_(sesionPistoleo,codigo))return;
+  if(sesionPistoleo?.alcance92?.tipo==='CICLICO' && serial && sesionPistoleo.items.some(i=>(i.serialesEscaneados||[]).some(v=>normalizarClavePistoleo(v)===normalizarClavePistoleo(serial))))return;
   const cSob = normalizarClavePistoleo(codigo), sSob = normalizarClavePistoleo(serial);
   sobrantesEliminadosLocal.delete(`${cSob}|${sSob}`); guardarEstadoDeshacerLocal();
   const ex = sesionPistoleo.sobrantes.find(s => normalizarClavePistoleo(s.codigo) === cSob && normalizarClavePistoleo(s.serial) === sSob);
@@ -1376,6 +1482,7 @@ function eliminarSobranteIdx(idx) {
 }
 
 function abrirCruceSobrante(idxSob) {
+  if(sesionPistoleo?.alcance92?.tipo==='CICLICO')return alert('Cruces cíclicos aún no habilitados; conserva la diferencia para revisión.');
   const sob = sesionPistoleo?.sobrantes[idxSob];
   const faltantes = sesionPistoleo?.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica) || [];
   if (!sob || !faltantes.length) return alert('No hay faltantes pendientes para cruzar.');
@@ -1394,6 +1501,7 @@ function abrirCruceSobrante(idxSob) {
 async function ejecutarCruceInventario(idxSob, codigoFaltante) {
   const sob = sesionPistoleo?.sobrantes[idxSob], itemFalt = sesionPistoleo?.items.find(x => x.codigo === codigoFaltante);
   if (!sob || !itemFalt || itemFalt.cantFisica >= itemFalt.cantTeorica) return;
+  if(sesionPistoleo.alcance92?.tipo==='CICLICO')return; // Cruces pendientes de validación específica.
   itemFalt.cantFisica += 1;
   itemFalt.observacion = `${itemFalt.observacion || ''} | Cruce vs sobrante ${sob.codigo}`.trim();
   const cruceObj = {
@@ -1417,7 +1525,7 @@ async function ejecutarCruceInventario(idxSob, codigoFaltante) {
   mostrarSublistaPistoleo('SOBRANTES');
   if (window.HTC?.Storage) {
     const perfil = window.HTC?.Auth ? HTC.Auth.getUsuarioActual() : null;
-    HTC.Storage.guardarCruces(sesionPistoleo.sucursal, perfil?.nombre || obtenerAuditorActivoPistoleo(), [cruceObj]);
+    HTC.Storage.guardarCruces(sesionPistoleo.sucursal, perfil?.nombre || obtenerAuditorActivoPistoleo(), [cruceObj],sesionPistoleo.auditoriaId92||'');
   }
   enviarDisparoEnVivo({ tipo: 'CRUCE', idxSob, codigoFaltante, cruceInfo: cruceObj });
   enfocarPistola();
@@ -1467,21 +1575,49 @@ function firmaConteoCierre92_(s) {
   return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
 }
 
+function liberarVistaCerrada92_(suc,respaldo){
+    if(respaldo.auditoriaId92 && JSON.stringify(sesionPistoleo)===JSON.stringify(respaldo)){
+      HTC.Local.removeItem(claveSesionPorSede(suc));
+      for(const k of ['htc_sesion_pistoleo','htc_plus_foto_pedida','htc_seriales_deshechos','htc_ajustes_deshacer_plu','htc_sobrantes_eliminados'])HTC.Local.removeItem(k);
+      sesionPistoleo=null;restaurarMarcasSesion92_();
+      filtroFamiliaPistoleo=null;filtroCategoriaPistoleo=null;
+      document.getElementById('zonaTrabajoPistoleo')?.classList.add('d-none');
+      document.getElementById('panelFotoInmediataPistoleo')?.classList.add('d-none');
+      document.getElementById('msgCargaLike').innerText='Auditoría cerrada. Puedes cargar una nueva base.';
+    }
+}
+function prepararConfirmacionCiclica92_(s,confirmar){
+  if(s?.alcance92?.tipo!=='CICLICO')return null;
+  firmaAlcanceLocal92_(s);
+  if(!s.auditoriaId92)throw Error('Identificador de auditoría requerido');
+  const diferencias=[];
+  for(const i of s.items){
+    const teorica=Number(i.cantTeorica),fisica=Number(i.cantFisica);
+    if(i.cantTeorica==null||i.cantFisica==null||!Number.isSafeInteger(teorica)||!Number.isSafeInteger(fisica)||fisica<0||teorica<fisica)throw Error('Cantidad inválida');
+    if(fisica<teorica||fisica===0){
+      if(!confirmar(`PLU ${i.codigo}: existencia teórica ${teorica}, física ${fisica}. ¿Confirma que terminó de contar esta referencia?`))throw Error('Conteo pendiente de confirmación: '+i.codigo);
+      diferencias.push({codigo:i.codigo,teorica,fisica});
+    }
+  }
+  return {auditoriaId92:s.auditoriaId92,diferencias};
+}
 async function cerrarYEnviarAuditoriaTienda() {
   if (!sesionPistoleo) return;
   const btn = document.getElementById('btnCerrarTiendaSync'), msg = document.getElementById('msgCierrePistoleo');
   btn.disabled = true; msg.innerText = 'Sincronizando y guardando cierre en Sheets...';
   const suc = normSuc(sesionPistoleo.sucursal);
-  let respaldo, identidad, carril;
+  let respaldo, identidad, carril, confirmacionCiclica92;
   try {
     identidad=HTC.GoogleAuth.usuario()?.sub; carril=obtenerAuditorActivoPistoleo();
     if(!await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado");
     if (!await HTC.Storage.procesarCola() || (await HTC.Storage.pendientes()).length) throw Error("Hay movimientos pendientes");
     if(!await guardarSesionPistoleoLocal())throw Error("Respaldo local no confirmado");
     respaldo=JSON.parse(JSON.stringify(sesionPistoleo));
+    confirmacionCiclica92=prepararConfirmacionCiclica92_(respaldo,m=>window.confirm(m));
     const dPre = await (await apiFetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json();
-    if (!dPre.ok || !dPre.sesionVivo || normSuc(dPre.sesionVivo.sucursal)!==suc) throw Error("Sesión remota no confirmada");
-    if(firmaConteoCierre92_(respaldo)!==firmaConteoCierre92_(dPre.sesionVivo))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
+    if (!dPre.ok || (!dPre.sesionVivo&&!respaldo.auditoriaId92) || (dPre.sesionVivo&&normSuc(dPre.sesionVivo.sucursal)!==suc)) throw Error("Sesión remota no confirmada");
+    // If already released, only the server's exact archived receipt can confirm a retry.
+    if(dPre.sesionVivo&&String(dPre.sesionVivo.auditoriaId92||'')===String(respaldo.auditoriaId92||'')&&firmaConteoCierre92_(respaldo)!==firmaConteoCierre92_(dPre.sesionVivo))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
     if(HTC.GoogleAuth.usuario()?.sub!==identidad||obtenerAuditorActivoPistoleo()!==carril||JSON.stringify(sesionPistoleo)!==JSON.stringify(respaldo))throw Error('El inventario cambió durante la verificación');
   } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
 
@@ -1496,11 +1632,12 @@ async function cerrarYEnviarAuditoriaTienda() {
     .flatMap(it => dividirLotesComitePorSerialBaja(it));
 
   try {
-    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'guardar_auditoria_pistoleo', sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', auditor: carril, modoCierre92: soloObsolescenciaActivo?"OBSOLESCENCIA":"TOTAL", respaldoCompleto92: respaldo, faltantes, sobrantes: respaldo.sobrantes, lotesComite }) })).json();
-    if(!res.ok||res.cierreConfirmado92!==true||! /^[a-f0-9]{64}$/.test(res.huellaCierre92||'')||res.faltantesGuardados!==faltantes.length||res.sobrantesGuardados!==respaldo.sobrantes.length||res.insertadosComite!==lotesComite.length)throw Error(res.error||'Servidor no devolvió comprobante completo');
+    const res = await (await apiFetch(API_URL, { method: 'POST', body: JSON.stringify({ accion: 'guardar_auditoria_pistoleo', sucursal: suc, razonSocial: sesionPistoleo.razonSocial || '', auditor: carril, modoCierre92: confirmacionCiclica92?"CICLICO":soloObsolescenciaActivo?"OBSOLESCENCIA":"TOTAL", ...(confirmacionCiclica92?{confirmacionCiclica92}:{}), respaldoCompleto92: respaldo, faltantes, sobrantes: respaldo.sobrantes, lotesComite }) })).json();
+    if(!res.ok||res.cierreConfirmado92!==true||String(res.auditoriaId92||'')!==String(respaldo.auditoriaId92||'')||! /^[a-f0-9]{64}$/.test(res.huellaCierre92||'')||res.faltantesGuardados!==faltantes.length||res.sobrantesGuardados!==respaldo.sobrantes.length||res.insertadosComite!==lotesComite.length)throw Error(res.error||'Servidor no devolvió comprobante completo');
     if(HTC.GoogleAuth.usuario()?.sub!==identidad||obtenerAuditorActivoPistoleo()!==carril||JSON.stringify(sesionPistoleo)!==JSON.stringify(respaldo))throw Error('Cierre remoto confirmado, pero el inventario local cambió; se conserva el respaldo activo');
     if(!await HTC.Storage.marcarCierreConfirmado(suc,respaldo,res.huellaCierre92))throw Error('Cierre remoto confirmado; no se pudo marcar respaldo local');
     msg.innerText = `✅ Cierre guardado y respaldo verificado. Faltantes: ${res.faltantesGuardados} · Sobrantes: ${res.sobrantesGuardados} · Comité/Baja: ${res.insertadosComite}`;
+    liberarVistaCerrada92_(suc,respaldo);
     HTC.Auth.verificarRespaldosRecuperables();
     cargarDatos();
   } catch (e) { msg.innerText = '⚠️ Cierre no confirmado localmente: '+e.message+'. Se conserva el respaldo.'; }
@@ -1568,17 +1705,7 @@ async function capturarFrameCamaraWeb() {
 
   const msgEl = document.getElementById('msgFotoPistoleo');
   if (msgEl) msgEl.innerText = `☁️ Subiendo Foto ${numFoto} a Drive...`;
-  apiFetch(API_URL, {
-    method: 'POST',
-    body: JSON.stringify({
-      accion: 'subir_foto_directa',
-      sucursal: normSuc(sesionPistoleo?.sucursal || 'HTC'),
-      codigo: itemObjetivo.codigo,
-      numFoto,
-      base64Data: base64
-    })
-  })
-    .then(r => r.json())
+  subirCaptura92_({accion:'subir_foto_directa',sucursal:normSuc(sesionOrigen.sucursal),auditoriaId92:sesionOrigen.auditoriaId92||'',codigo:itemObjetivo.codigo,numFoto,base64Data:base64},()=>sesionPistoleo===sesionOrigen&&sesionOrigen.items.includes(itemObjetivo)&&itemObjetivo['foto'+numFoto]===base64)
     .then(res => {
       if(sesionPistoleo!==sesionOrigen||!sesionOrigen.items.includes(itemObjetivo)||itemObjetivo['foto'+numFoto]!==base64)return;
       if (res?.ok && res.fotoUrl) {

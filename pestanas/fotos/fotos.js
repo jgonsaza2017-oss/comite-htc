@@ -56,7 +56,7 @@ async function seleccionarLoteFotos(idx){
   elFoto92('tituloLoteFotos').textContent=item.codigo+' · '+item.sucursal+' — '+item.descripcion;
   elFoto92('detalleEstadoSerialesFoto').textContent='Antigüedad LIKE: '+item.dias+' días | Corte actual: ≥'+item.minDias+' días | Estado: '+(item.estado||'')+' | '+(item.observacion||'')+' | Seriales: '+(item.seriales||[]).join(', ');
   for(const n of [1,2]){const img=elFoto92('audImg'+n);img.removeAttribute('src');elFoto92('histFoto'+n).textContent=item['foto'+n]?'Consultando criterio histórico...':'';img.alt=item['foto'+n]?'Cargando evidencia...':'Foto pendiente';}
-  await Promise.all([1,2].map(async n=>{if(!item['foto'+n])return;const img=elFoto92('audImg'+n);try{const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'consultar_foto_vivo',sucursal:item.sucursal,codigo:item.codigo,numFoto:n})})).json();if(revision!==vistaFoto92)return;if(!r.ok||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.imagen||''))throw Error('No disponible');img.src=r.imagen;elFoto92('histFoto'+n).textContent=textoHistFoto92(r.trazabilidad);}catch(e){if(revision===vistaFoto92){img.alt='Evidencia vinculada; no se pudo visualizar';elFoto92('histFoto'+n).textContent='Criterio histórico no disponible';}}}));
+  await Promise.all([1,2].map(async n=>{if(!item['foto'+n])return;const img=elFoto92('audImg'+n);try{const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'consultar_foto_vivo',sucursal:item.sucursal,auditoriaId92:item.auditoriaId92||'',codigo:item.codigo,numFoto:n})})).json();if(revision!==vistaFoto92)return;if(!r.ok||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(r.imagen||''))throw Error('No disponible');img.src=r.imagen;elFoto92('histFoto'+n).textContent=textoHistFoto92(r.trazabilidad);}catch(e){if(revision===vistaFoto92){img.alt='Evidencia vinculada; no se pudo visualizar';elFoto92('histFoto'+n).textContent='Criterio histórico no disponible';}}}));
 }
 function cerrarEditorFotosAuditoria(){cerrarCamaraPendiente92();vistaFoto92++;loteFotosSeleccionado=null;elFoto92('panelEditorFotosAuditoria')?.classList.add('d-none');for(const n of [1,2])elFoto92('audImg'+n)?.removeAttribute('src');}
 
@@ -68,11 +68,20 @@ async function abrirCamaraPendiente92(n){
 }
 function capturarPendiente92(){const v=elFoto92('videoPendiente92');if(!v?.videoWidth||!streamPendiente92||!loteFotosSeleccionado)return;let b;try{b=prepararJPEG92(v,v.videoWidth,v.videoHeight);}catch(e){elFoto92('msgPendiente92').textContent='No se pudo preparar la imagen.';return;}const n=numeroPendiente92;cerrarCamaraPendiente92();void guardarPendiente92(n,b,loteFotosSeleccionado);}
 async function cargarPendiente92(n,input){const file=input.files[0], item=loteFotosSeleccionado;input.value='';if(!file||!item||guardandoPendiente92)return;cerrarCamaraPendiente92();try{const b=await comprimirImagenRapida(file);if(item===loteFotosSeleccionado)await guardarPendiente92(n,b,item);}catch(e){elFoto92('msgPendiente92').textContent='No se pudo preparar la imagen.';}}
+// Un reintento de transporte conserva la misma captura y el contexto de cuenta.
+async function enviarCapturaPendiente92_(body,vigente){
+ const capturaId92=HTC.Storage.id(),sub=HTC.GoogleAuth.usuario()?.sub;
+ for(let intento=0;intento<2;intento++){
+  if(!vigente()||!navigator.onLine||!HTC.GoogleAuth.approved()||!sub||HTC.GoogleAuth.usuario()?.sub!==sub)throw Error('Captura no confirmada');
+  try{const res=await apiFetch(API_URL,{method:'POST',body:JSON.stringify({...body,capturaId92})});if(!res.ok)throw Error('HTTP '+res.status);return await res.json();}
+  catch(e){if(intento===1)throw e;}
+ }
+}
 async function guardarPendiente92(n,b,item){
  if(guardandoPendiente92||item!==loteFotosSeleccionado||item['foto'+n])return;
  if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(b||'')){elFoto92('msgPendiente92').textContent='Imagen JPEG inválida.';return;}
  guardandoPendiente92=true;const msg=elFoto92('msgPendiente92');msg.textContent='Guardando evidencia en la nube...';let ok=false;
- try{const r=await (await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'completar_foto_vivo',sucursal:item.sucursal,codigo:item.codigo,numFoto:n,base64Data:b})})).json();if(!r.ok)throw Error('No confirmado');ok=true;item['foto'+n]=true;if(item===loteFotosSeleccionado){elFoto92('audImg'+n).src=b;elFoto92('histFoto'+n).textContent=textoHistFoto92(r.trazabilidad);elFoto92('contCargaFoto'+n).classList.add('d-none');}renderTablaFotos();msg.textContent='Foto '+n+' guardada y vinculada.';}catch(e){msg.textContent='No se confirmó el guardado. Actualiza la lista antes de reintentar.';}finally{guardandoPendiente92=false;}
+ try{const r=await enviarCapturaPendiente92_({accion:'completar_foto_vivo',sucursal:item.sucursal,auditoriaId92:item.auditoriaId92||'',codigo:item.codigo,numFoto:n,base64Data:b},()=>item===loteFotosSeleccionado);if(!r.ok)throw Error('No confirmado');ok=true;item['foto'+n]=true;if(item===loteFotosSeleccionado){elFoto92('audImg'+n).src=b;elFoto92('histFoto'+n).textContent=textoHistFoto92(r.trazabilidad);elFoto92('contCargaFoto'+n).classList.add('d-none');}renderTablaFotos();msg.textContent='Foto '+n+' guardada y vinculada.';}catch(e){msg.textContent='No se confirmó el guardado. Actualiza la lista antes de reintentar.';}finally{guardandoPendiente92=false;}
 }
 
 function textoHistFoto92(t){return t ? `Corte al guardar: ≥${t.minDias} días · Antigüedad LIKE: ${t.dias} días` : "Criterio histórico no registrado";}

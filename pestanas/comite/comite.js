@@ -11,7 +11,7 @@ function crearCacheFotosComite92(cargar, identidad, ahora=()=>Date.now()) {
   function avanzar(){while(activos<2&&cola.length){const t=cola.shift();if(t.gen!==generacion||contexto()!==t.id){t.reject(Error('Sesión finalizada'));continue;}activos++;
     Promise.resolve().then(()=>cargar(t.datos)).then(data=>{if(t.gen!==generacion||contexto()!==t.id)throw Error('Sesión finalizada');cache.set(t.key,{data,vence:ahora()+ttl});while(cache.size>limite)cache.delete(cache.keys().next().value);if(pendientes.get(t.key)===t)pendientes.delete(t.key);t.resolve(data);}).catch(e=>{if(pendientes.get(t.key)===t)pendientes.delete(t.key);t.reject(e);}).finally(()=>{activos--;if(pendientes.get(t.key)===t)pendientes.delete(t.key);avanzar();});
   }}
-  function pedir(datos,prioridad=false){const id=contexto();if(!id)return Promise.reject(Error('Sin acceso autorizado'));const key=JSON.stringify([id,datos.fila,datos.sucursal,datos.codigo,datos.numFoto,datos.referencia]);const c=cache.get(key);if(c){cache.delete(key);if(c.vence>ahora()){cache.set(key,c);return Promise.resolve(c.data);}}
+  function pedir(datos,prioridad=false){const id=contexto();if(!id)return Promise.reject(Error('Sin acceso autorizado'));const key=JSON.stringify([id,datos.fila,datos.sucursal,datos.codigo,datos.auditoriaId92||'',datos.numFoto,datos.referencia]);const c=cache.get(key);if(c){cache.delete(key);if(c.vence>ahora()){cache.set(key,c);return Promise.resolve(c.data);}}
     const anterior=pendientes.get(key);if(anterior){if(prioridad&&cola.includes(anterior)){cola=cola.filter(t=>t!==anterior);cola.unshift(anterior);}return anterior.promise;}
     let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});const t={key,id,datos,gen:generacion,promise,resolve,reject};pendientes.set(key,t);if(prioridad)cola.unshift(t);else cola.push(t);avanzar();return promise;
   }
@@ -20,7 +20,7 @@ function crearCacheFotosComite92(cargar, identidad, ahora=()=>Date.now()) {
 }
 const cacheFotosComite92=crearCacheFotosComite92(datos=>cargarEvidenciaPrivada92('consultar_foto_comite92',datos),()=>HTC.GoogleAuth.identidadEvidencias?.()||null);
 function limpiarFotosComite92(){cacheFotosComite92.limpiar();document.querySelectorAll('.comite-foto-abrir img,#imgModalGrande').forEach(img=>img.removeAttribute('src'));}
-function datosFotoComite92(item,n){return {fila:item.fila,sucursal:item.sucursal,codigo:item.codigo,numFoto:n,referencia:item['foto'+n]};}
+function datosFotoComite92(item,n){return {fila:item.fila,sucursal:item.sucursal,codigo:item.codigo,auditoriaId92:item.auditoriaId92||'',numFoto:n,referencia:item['foto'+n]};}
 function precargarFotosComite92(item,numFoto){
   const proximos=[item,...listaFiltrada.slice(indiceComite+1,indiceComite+3)];
   for(const lote of proximos)for(const n of [1,2])if(lote['foto'+n]&&!(lote===item&&n===numFoto))cacheFotosComite92.pedir(datosFotoComite92(lote,n)).catch(()=>{});
@@ -38,6 +38,17 @@ function opcionesComite(id, valores, inicial, etiqueta) {
   sel.replaceChildren(new Option(etiqueta, inicial), ...unicos.map(v=>new Option(v,v)));
   sel.value = unicos.includes(anterior) ? anterior : inicial;
 }
+// Agrupación por sede y auditoría; los registros legados sin fecha no se inventan.
+function claveAuditoriaComite92(item){return JSON.stringify([claveClasificacionComite(item.sucursal),item.auditoriaId92?'ID:'+item.auditoriaId92:'LEGADO:'+String(item.fechaAuditoria||'')]);}
+function etiquetaAuditoriaComite92(item){const raw=String(item.fechaAuditoria||'');const d=new Date(raw);const fecha=raw&&Number.isFinite(d.getTime())?d.toLocaleString('es-CO',{timeZone:'America/Bogota'}):raw||'Sin fecha';return fecha+' · '+(item.auditoriaId92?String(item.auditoriaId92).slice(0,8):'Histórico sin ID');}
+function grupoComite92(items,item){return items.filter(x=>claveAuditoriaComite92(x)===claveAuditoriaComite92(item));}
+function visibleAuditoriaComite92(items,item,estado){return ['COMPLETOS_2_2','DEFINITIVAS_PENDIENTES','DEFINITIVAS_REGISTRADAS'].includes(estado)||grupoComite92(items,item).some(x=>votosRegistradosComite(x)<2);}
+function poblarAuditoriasComite92(){
+  const sel=document.getElementById('selAuditoriaComite');if(!sel)return;
+  const anterior=sel.value,sede=document.getElementById('selSucursalComite')?.value||'TODAS',estado=document.getElementById('selEstadoComite')?.value||'TODOS';
+  const grupos=new Map();for(const x of listaComite)if((sede==='TODAS'||claveClasificacionComite(x.sucursal)===sede)&&visibleAuditoriaComite92(listaComite,x,estado))grupos.set(claveAuditoriaComite92(x),x);
+  sel.replaceChildren(new Option('Todas las auditorías',''),...Array.from(grupos,([k,x])=>new Option(x.sucursal+' · '+etiquetaAuditoriaComite92(x),k)));sel.value=grupos.has(anterior)?anterior:'';
+}
 function poblarSucursales() {
   const finalizadas=['COMPLETOS_2_2','DEFINITIVAS_PENDIENTES','DEFINITIVAS_REGISTRADAS'].includes(document.getElementById('selEstadoComite')?.value);
   const sedes=[...new Set(listaComite.map(x=>claveClasificacionComite(x.sucursal)))];
@@ -50,7 +61,10 @@ function poblarSucursales() {
 }
 function poblarClasificacionComite() {
   const sede = document.getElementById('selSucursalComite')?.value || 'TODAS';
-  const base = listaComite.filter(x=>sede==='TODAS'||claveClasificacionComite(x.sucursal)===sede);
+  poblarAuditoriasComite92();
+  const aud=document.getElementById('selAuditoriaComite')?.value||'';
+  const estado=document.getElementById('selEstadoComite')?.value||'TODOS';
+  const base = listaComite.filter(x=>(sede==='TODAS'||claveClasificacionComite(x.sucursal)===sede)&&(!aud||claveAuditoriaComite92(x)===aud)&&visibleAuditoriaComite92(listaComite,x,estado));
   opcionesComite('selFamiliaComite',base.map(x=>claveClasificacionComite(x.familia)),'','Todas las familias');
   const familia = document.getElementById('selFamiliaComite')?.value || '';
   opcionesComite('selCategoriaComite',base.filter(x=>!familia||claveClasificacionComite(x.familia)===familia).map(x=>claveClasificacionComite(x.categoria)),'','Todas las categorías');
@@ -102,13 +116,14 @@ function aplicarFiltrosComite(reiniciar = false) {
   const categoria = document.getElementById('selCategoriaComite')?.value || '';
   const sede = document.getElementById('selSucursalComite')?.value || 'TODAS';
   const estado = document.getElementById('selEstadoComite')?.value || 'TODOS';
+  const aud=document.getElementById('selAuditoriaComite')?.value||'';
   const texto = (document.getElementById('txtBuscarComite')?.value || '').trim().toLowerCase();
   const claveVoto = obtenerClaveVotoUsuario();
 
   listaFiltrada = listaComite.filter(item => {
     const sucItem = String(item.sucursal || '').trim().toUpperCase();
     if (sede !== 'TODAS' && sucItem !== sede) return false;
-    if(!['COMPLETOS_2_2','DEFINITIVAS_PENDIENTES','DEFINITIVAS_REGISTRADAS'].includes(estado) && listaComite.filter(x=>claveClasificacionComite(x.sucursal)===sucItem).every(x=>votosRegistradosComite(x)===2)) return false;
+    if(!visibleAuditoriaComite92(listaComite,item,estado)|| (aud&&claveAuditoriaComite92(item)!==aud)) return false;
     if (familia && claveClasificacionComite(item.familia)!==familia) return false;
     if (categoria && claveClasificacionComite(item.categoria)!==categoria) return false;
 
@@ -176,7 +191,8 @@ function imprimirOrdenPDFComiteSedeActual() {
     return alert('Selecciona una sede específica para generar su Orden PDF.');
   }
 
-  const itemsTienda = listaComite.filter(x => String(x.sucursal || '').trim().toUpperCase() === sucursalObjetivo);
+  if(!itemActual||claveClasificacionComite(itemActual.sucursal)!==sucursalObjetivo)return alert('Selecciona un lote de la auditoría que deseas imprimir.');
+  const itemsTienda = grupoComite92(listaComite,itemActual);
   const itemsConDecision = itemsTienda.filter(x => {
     const c = String(x.consenso || '').toUpperCase();
     const votos=['ORLANDO','ANDRES','OSMEL','ANGELICA'].map(k=>leerVotoDeItem(x,k)).filter(Boolean);
@@ -224,10 +240,10 @@ function imprimirOrdenPDFComiteSedeActual() {
 
 let ultimoVotoConfirmadoComite = '';
 function panelAvanceComite(item,clave) {
-  const sede=listaComite.filter(x=>claveClasificacionComite(x.sucursal)===claveClasificacionComite(item.sucursal));
+  const sede=grupoComite92(listaComite,item);
   const hechos=sede.filter(x=>clave?leerVotoDeItem(x,clave):votosRegistradosComite(x)===2).length;
   const pct=sede.length?Math.round(hechos*100/sede.length):0;
-  const gracias=clave && ultimoVotoConfirmadoComite===item.sucursal;
+  const gracias=clave && ultimoVotoConfirmadoComite===claveAuditoriaComite92(item);
   const titulo=gracias?(hechos===sede.length?'¡Excelente trabajo!':'¡Gracias por tu voto! Sigamos avanzando.'):clave?'Mi avance en esta sucursal':'Avance del comité en esta sucursal';
   return `<section class="comite-votos-panel mt-2 text-center" aria-live="polite"><div class="comite-seccion-titulo justify-content-center">${titulo}</div><strong class="fs-5">${hechos} / ${sede.length} lotes</strong><div class="comite-avance"><div style="width:${pct}%"></div></div><small>${pct}% · ${sede.length-hechos} pendientes</small></section>`;
 }
@@ -283,6 +299,7 @@ function renderFichaComite() {
         <div class="d-flex flex-wrap align-items-center gap-1">
           <span class="pill-meta pill-code">${escapeComite(item.codigo || 'SIN-COD')}</span>
           <span class="pill-meta pill-store">${escapeComite(item.sucursal || 'SIN SEDE')}</span>
+          <span class="pill-meta">${escapeComite(etiquetaAuditoriaComite92(item))}</span>
           <span class="pill-meta pill-days">${escapeComite(item.dias || 0)} días</span>
         </div>
         <div class="d-flex align-items-center gap-2">
@@ -429,14 +446,14 @@ async function emitirVotoComite(decision,motivo) {
         accion: 'votar',
         evaluador: claveVoto,
         fila: item.fila || item.rowIndex || '',
-        sucursal: item.sucursal, codigo: item.codigo, seriales: item.seriales || '',
+        sucursal: item.sucursal, codigo: item.codigo, auditoriaId92:item.auditoriaId92||'', seriales: item.seriales || '',
         decision: decision, motivo: motivo
       })
     });
     const res = await resp.json();
     if (!res?.ok) throw Error(res?.error || "Voto no confirmado");
     item.votos = res.votos || {...item.votos,[claveVoto]:decision};
-    ultimoVotoConfirmadoComite = item.sucursal;
+    ultimoVotoConfirmadoComite = claveAuditoriaComite92(item);
     item.consenso = res.consenso;
     renderFichaComite();
   } catch (e) {
@@ -454,7 +471,7 @@ function abrirDefinitiva92(){
  const dlg=document.createElement('dialog');dlg.style.cssText='max-width:min(94vw,520px);width:100%;border:0;border-radius:12px;padding:20px';
  dlg.innerHTML=`<form><h5>Decisión definitiva</h5><label class="form-label">Quién tomó la decisión</label><input class="form-control mb-2" name="responsable" required maxlength="120"><label class="form-label">Acción aprobada</label><select class="form-select mb-2" name="decision">${['Descuento','Obsequio / Merch','Traslado','Reempaque','Baja','Otra opción'].map(x=>`<option>${escapeComite(x)}</option>`).join('')}</select><label class="form-label">Instrucción definitiva</label><input class="form-control mb-2" name="motivo" required maxlength="500"><p class="small text-muted" data-ayuda></p><label class="form-label">Justificación</label><textarea class="form-control" name="justificacion" required maxlength="500"></textarea><div class="d-flex gap-2 mt-3 justify-content-end"><button type="button" class="btn btn-outline-secondary" data-cancel>Cancelar</button><button class="btn btn-success" type="submit">Confirmar</button></div></form>`;
  document.body.append(dlg);const f=dlg.querySelector('form'),ayuda=()=>{dlg.querySelector('[data-ayuda]').textContent=f.elements.decision.value==='Descuento'?'Escribe Descuento: 20% o Precio final COP: 30000':'Indica destino, condiciones o instrucciones según la acción.';};f.elements.decision.onchange=ayuda;ayuda();dlg.querySelector('[data-cancel]').onclick=()=>dlg.close();dlg.addEventListener('close',()=>dlg.remove());
- f.onsubmit=async e=>{e.preventDefault();if(listaFiltrada[indiceComite]!==item)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{const resp=await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'decision_definitiva',fila:item.fila,sucursal:item.sucursal,codigo:item.codigo,seriales:item.seriales||'',cantidad:item.cantidad,costoUnit:item.costoUnit,base:item.consenso||'',votos:item.votos,decision:f.elements.decision.value,motivo:f.elements.motivo.value.trim(),responsable:f.elements.responsable.value.trim(),justificacion:f.elements.justificacion.value.trim()})});const r=await resp.json();if(!r.ok)throw Error(r.error||'No confirmada');item.consenso=r.consenso;dlg.close();renderComite();}catch(e){alert(e.message);b.disabled=false;}};dlg.showModal();
+ f.onsubmit=async e=>{e.preventDefault();if(listaFiltrada[indiceComite]!==item)return;const b=f.querySelector('[type=submit]');b.disabled=true;try{const resp=await apiFetch(API_URL,{method:'POST',body:JSON.stringify({accion:'decision_definitiva',fila:item.fila,sucursal:item.sucursal,codigo:item.codigo,auditoriaId92:item.auditoriaId92||'',seriales:item.seriales||'',cantidad:item.cantidad,costoUnit:item.costoUnit,base:item.consenso||'',votos:item.votos,decision:f.elements.decision.value,motivo:f.elements.motivo.value.trim(),responsable:f.elements.responsable.value.trim(),justificacion:f.elements.justificacion.value.trim()})});const r=await resp.json();if(!r.ok)throw Error(r.error||'No confirmada');item.consenso=r.consenso;dlg.close();renderComite();}catch(e){alert(e.message);b.disabled=false;}};dlg.showModal();
 }
 
 
@@ -490,6 +507,6 @@ function abrirNotificaciones92(){
 }
 async function irNotificacion92(item,filtro){
  document.getElementById('notificaciones92')?.close();await cambiarVistaPestana('comite');
- document.getElementById('selEstadoComite').value=filtro;document.getElementById('txtBuscarComite').value='';poblarSucursales();document.getElementById('selSucursalComite').value='TODAS';document.getElementById('selFamiliaComite').value='';poblarClasificacionComite();document.getElementById('selCategoriaComite').value='';aplicarFiltrosComite(true);
+ document.getElementById('selEstadoComite').value=filtro;document.getElementById('txtBuscarComite').value='';poblarSucursales();document.getElementById('selSucursalComite').value='TODAS';if(document.getElementById('selAuditoriaComite'))document.getElementById('selAuditoriaComite').value='';document.getElementById('selFamiliaComite').value='';poblarClasificacionComite();document.getElementById('selCategoriaComite').value='';aplicarFiltrosComite(true);
  const idx=listaFiltrada.findIndex(x=>x.fila===item.fila&&x.codigo===item.codigo&&x.sucursal===item.sucursal);if(idx>=0){indiceComite=idx;indiceFotoPasarela=0;renderFichaComite();}else alert('El lote ya no está pendiente o cambió. Refresca los datos.');
 }

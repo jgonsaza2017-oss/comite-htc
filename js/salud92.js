@@ -16,6 +16,7 @@ HTC.Salud=(()=>{
    const h=remoto?.hojas,dr=remoto?.drive,c=remoto?.correo,r=remoto?.registros;
    tarjeta('Google Sheets',h?.disponible?[numero(h.usado)+' / '+numero(h.limite)+' celdas asignadas',h.hojas.length+' hojas; incluye celdas vacías'] : ['No disponible'],h?.porcentaje);
    tarjeta('Google Drive',dr?.disponible?[bytes(dr.usado)+' / '+bytes(dr.limite),'Cuota de la cuenta ejecutora, no solo fotos; carpeta de prueba privada'] : ['No disponible'],dr?.porcentaje);
+   const f=remoto?.fotos;tarjeta('Evidencias JPEG en carpeta de prueba',f?.disponible?[numero(f.archivos)+' archivos · '+bytes(f.bytes),f.completo?'Total de archivos JPEG directos de la carpeta':'Medición parcial: al menos estos archivos; revisados '+numero(f.revisados)]:['No disponible']);
    tarjeta('Correo electrónico',c?.disponible?[numero(c.restantes)+' destinatarios restantes hoy','Límite diario total no consultado'] : ['No disponible']);
    tarjeta('Servidor',remoto?['Respuesta autenticada · '+numero(latencia)+' ms', 'Incluye red y ejecución; no mide disponibilidad histórica']:['Sin respuesta confirmada']);
    tarjeta('Cierres y respaldos',r?.disponible?['Confirmados: '+r.cierresConfirmados,'Sin confirmar: '+r.cierresSinConfirmar,'Partes de respaldo: '+r.partesRespaldo,'Filas de sesiones remotas: '+r.filasSesiones+' (no equivale a activas)']:['No disponible']);

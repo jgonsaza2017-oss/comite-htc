@@ -1,0 +1,6 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(__dirname+'/../backend/Codigo.gs','utf8');
+const ctx=vm.createContext({});vm.runInContext(src,ctx);const run=s=>vm.runInContext(s,ctx);
+test('identidad exacta y compatibilidad sin ID únicamente para lotes antiguos',()=>{assert.equal(run("coincideAuditoriaComite92_('A','A')"),true);assert.equal(run("coincideAuditoriaComite92_('A','B')"),false);assert.equal(run("coincideAuditoriaComite92_('A',undefined)"),false);assert.equal(run("coincideAuditoriaComite92_('',undefined)"),true);});
+test('fecha histórica se conserva sin inventar fecha ausente',()=>{assert.equal(run("fechaComite92_(new Date('2026-12-05T00:00:00Z'))"),'2026-12-05T00:00:00.000Z');assert.equal(run("fechaComite92_('')"),'');assert.equal(run("fechaComite92_(new Date('invalid'))"),'');});
+test('foto de otra auditoría rechazada antes de leer Drive',()=>{run("leerComite_=()=>[{fila:2,sucursal:'UNISUR 2',codigo:'100803',auditoriaId92:'A',foto1:'https://lh3.googleusercontent.com/d/abcdefghijklmnop=w1000'}];leerFotoPrivada92_=()=>{throw Error('No debe leer Drive')};");assert.equal(run("consultarFotoComite92_({}, {fila:2,sucursal:'UNISUR 2',codigo:'100803',numFoto:1,auditoriaId92:'B'}).ok"),false);});

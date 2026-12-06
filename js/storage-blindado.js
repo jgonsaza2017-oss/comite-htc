@@ -38,7 +38,7 @@ HTC.Storage = (() => {
   }
   async function encolar(body){writes++; try{await tx('outbox','readwrite',o=>o.add({body:{...body,eventId:body.eventId||id()},createdAt:new Date().toISOString()}));}catch(e){fail(e);throw e;}finally{writes--;actualizarIndicadorRed();} procesarCola();}
   function encolarLectura(registro){return encolar({accion:'registrar_bitacora_pistoleo',registro});}
-  function guardarCruces(sucursal,auditor,cruces){return encolar({accion:'guardar_cruces_tienda',sucursal,auditor,cruces}).catch(fail);}
+  function guardarCruces(sucursal,auditor,cruces,auditoriaId92=''){return encolar({accion:'guardar_cruces_tienda',sucursal,auditor,cruces,auditoriaId92}).catch(fail);}
   function procesarCola(){
     if(running)return running;
     running=(async()=>{if(!HTC.GoogleAuth?.approved()||!navigator.onLine||typeof API_URL==='undefined')return false;let name;try{name=scope();const pausa=reintentos.get(name);if(pausa&&Date.now()<pausa.hasta)return false;const rows=await pendientes(name); if(scope()!==name)throw Error("Cambió el carril"); if(rows.length){const check=await (await apiFetch(API_URL)).json();if(check.version!==92)throw Error('Backend V92 requerido');} for(const row of rows){
@@ -57,11 +57,25 @@ HTC.Storage = (() => {
     if(scope()!==name)return false;
     return new Promise((resolve,reject)=>{
       const t=d.transaction('sessions','readwrite'),o=t.objectStore('sessions'),r=o.get(norm(s));let marcado=false;
-      r.onsuccess=()=>{const v=r.result;if(v&&JSON.stringify(v.sesion)===JSON.stringify(snapshot)){o.put({...v,cierreConfirmado92:huella});marcado=true;}};
+      r.onsuccess=()=>{const v=r.result;if(v&&JSON.stringify(v.sesion)===JSON.stringify(snapshot)){if(snapshot.auditoriaId92){o.put({...v,sucursal:'CIERRE:'+huella,cierreConfirmado92:huella});o.delete(norm(s));}else{o.put({...v,cierreConfirmado92:huella});}marcado=true;}};
       t.oncomplete=()=>resolve(marcado);t.onerror=t.onabort=()=>reject(t.error||Error('No se confirmó marca local'));
+    });
+  }
+  async function eliminarSesionDescartada92(s,snapshot){
+    const name=scope(), sede=norm(s), d=await db(name);
+    if(scope()!==name||writes)return false;
+    return new Promise((resolve,reject)=>{
+      const t=d.transaction(['sessions','outbox'],'readwrite'), o=t.objectStore('sessions'), q=t.objectStore('outbox').getAll(), r=o.get(sede);let eliminado=false;
+      q.onsuccess=r.onsuccess=()=>{
+        if(q.readyState!=='done'||r.readyState!=='done')return;
+        const v=r.result;
+        if(scope()!==name||writes||!v||v.cierreConfirmado92||JSON.stringify(v.sesion)!==snapshot||q.result.some(x=>norm(x.body.sucursal||x.body.registro?.sucursal||x.body.sesion?.sucursal)===sede))return;
+        o.delete(sede);eliminado=true;
+      };
+      t.oncomplete=()=>resolve(eliminado);t.onerror=t.onabort=()=>reject(t.error||Error('No se confirmó descarte local'));
     });
   }
   async function eliminarSesion(s){const name=scope();if((await pendientes(name)).some(x=>norm(x.body.sucursal||x.body.registro?.sucursal)===norm(s)))throw Error('Hay movimientos pendientes');return tx('sessions','readwrite',o=>o.delete(norm(s)),name);}
   window.addEventListener('online',procesarCola);window.addEventListener('offline',actualizarIndicadorRed);setInterval(procesarCola,10000);
-  return {guardarSesion,listarSesionesLocales,recuperarSesion,encolarLectura,guardarCruces,procesarCola,actualizarIndicadorRed,encolar,pendientes,eliminarSesion,marcarCierreConfirmado,id,fail};
+  return {guardarSesion,listarSesionesLocales,recuperarSesion,encolarLectura,guardarCruces,procesarCola,actualizarIndicadorRed,encolar,pendientes,eliminarSesion,eliminarSesionDescartada92,marcarCierreConfirmado,id,fail};
 })();

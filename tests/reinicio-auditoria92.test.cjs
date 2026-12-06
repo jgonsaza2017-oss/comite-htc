@@ -1,0 +1,11 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');const crypto=require('node:crypto');
+const src=fs.readFileSync(__dirname+'/../backend/Codigo.gs','utf8');
+function fixture(){const c=vm.createContext({LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},SpreadsheetApp:{flush(){}},Utilities:{DigestAlgorithm:{SHA_256:1},Charset:{UTF_8:1},computeDigest:(_,s)=>[...crypto.createHash('sha256').update(s).digest()]}});vm.runInContext(src,c);vm.runInContext(`var m=[{auditoriaId92:'id-1',items:[{codigo:'1',foto1:'foto'}]},null], closed=false, rows=[], writes=0, corrupt=false;
+var arch={getLastRow:()=>1+rows.length,appendRow(){},getRange:(r,c,n,k)=>({setValues:v=>{rows.push(...v)},getValues:()=>corrupt?[]:rows.slice(r-2,r-2+n)})};
+var sh={}, ss={getSheetByName:n=>n==='Sesion_Pistoleo_Vivo'?sh:n==='CIERRES_SEGUROS_92'&&closed?{getLastRow:()=>2,getRange:()=>({getValues:()=>[['UNISUR 2']]})}:n==='DESCARTES_AUDITORIA_92'&&rows.length?arch:null,insertSheet:()=>arch};
+filaSesion92_=()=>2;leerSesion92_=()=>JSON.parse(JSON.stringify(m));escribirSesion92_=(s,f,suc,a,b)=>{m=[a,b];writes++};
+var d={sucursal:'UNISUR 2'}, prep=()=>reinicioAuditoria92_(ss,d,HTE_ADMIN_EMAIL,false), confirmar=x=>reinicioAuditoria92_(ss,{...d,...x},HTE_ADMIN_EMAIL,true);`,c);return x=>vm.runInContext(x,c);}
+test('11B1: respaldo antes de retirar sesión activa identificada',()=>{const r=fixture();assert.equal(r('var p=prep();writes'),0);assert.equal(r('confirmar(p).ok'),true);assert.equal(r('m.every(x=>x===null)'),true);assert.match(r('rows[0][2]'),/foto/);});
+test('11B1: cambios concurrentes impiden descarte',()=>{const r=fixture();r('var p=prep();m[0].items.push({codigo:2})');assert.throws(()=>r('confirmar(p)'),/cambió/);assert.equal(r('writes'),0);});
+test('11B1: protege cierre previo y sesiones sin ID',()=>{const r=fixture();r('closed=true');assert.throws(()=>r('prep()'),/cierre previo/);r('closed=false;delete m[0].auditoriaId92');assert.throws(()=>r('prep()'),/identificada/);assert.equal(r('writes'),0);});
+test('11B1: acceso exclusivo administrador',()=>{const r=fixture();assert.throws(()=>r("reinicioAuditoria92_(ss,d,'otro',false)"),/administrador/);});

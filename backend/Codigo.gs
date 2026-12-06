@@ -6,6 +6,24 @@ const HTE_OAUTH_CLIENT_ID = '162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.
 const HTE_ADMIN_EMAIL = 'johanrcminvent@gmail.com';
 const HTE_ROLES = ['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA'];
 const HTE_BOG = ['SANTA LIBRADA','YOMASA','DIANA TURBAY','UNISUR 1','UNISUR 2','ALTAVISTA','CENTRO PORVENIR','SUBA RINCÓN','LUCERO','CC ATALAYAS','ATALAYAS 2','CENTRO MAYOR','CC PLAZA DE LAS AMÉRICAS','CC TINTAL','RESTREPO 2','RESTREPO 3','JUAN REY','LTE LA VICTORIA','BOSA JARDÍN','EL ENSUEÑO','LTE BOSA HOLANDA'];
+// Catálogo nacional: la habilitación operativa regional se realiza por separado.
+const HTE_REG92 = ['SANTO DOMINGO','ARMENIA 2','ZIPAQUIRA','SIMIJACA','UBATE','LA GRAN VIA','RIOHACHA','BELLO','BUGA','ANAPOIMA','CIRCASIA','GIRARDOT','TOCAIMA','LA MESA 2'];
+// Regional pilot is disabled unless explicitly enabled in the fictitious test project.
+function regionalOperativa92_(){
+  try{return PropertiesService.getScriptProperties().getProperty('HTE_NACIONAL_PRUEBAS92')==='SI';}catch(e){return false;}
+}
+function sedeOperativaNacional92_(s){return HTE_BOG.includes(s)||(regionalOperativa92_()&&HTE_REG92.includes(s));}
+function catalogoEjecucion92_(u){
+  if(!u || u.status!=='APROBADO' || !['AUDITOR_1','AUDITOR_2'].includes(u.role))throw Error('Ejecución no autorizada');
+  const admin=u.role==='AUDITOR_1' && u.email===HTE_ADMIN_EMAIL;
+  // Sin asignación explícita, conservar únicamente el alcance histórico de Bogotá.
+  const asignadas=admin?[...HTE_BOG,...HTE_REG92]:u.sedesEjecucion92===undefined?[...HTE_BOG]:u.sedesEjecucion92;
+  const permitidas=Array.isArray(asignadas)?asignadas:[];
+  return {ok:true,zonas:[{zona:'BOGOTA',sedes:HTE_BOG.filter(s=>permitidas.includes(s)),operativa:true},{zona:'REGIONAL',sedes:HTE_REG92.filter(s=>permitidas.includes(s)),operativa:regionalOperativa92_()}].filter(z=>z.sedes.length)};
+}
+function sedesOperativas92_(u){return catalogoEjecucion92_(u).zonas.filter(z=>z.operativa).flatMap(z=>z.sedes);}
+function filtrarSedes92_(rows,u){const permitidas=sedesOperativas92_(u);return rows.filter(r=>permitidas.includes(String(r.sucursal||'').trim().toUpperCase()));}
+function validarAsignacionSedes92_(v){if(!Array.isArray(v)||v.some(s=>typeof s!=='string'||![...HTE_BOG,...HTE_REG92].includes(s))||new Set(v).size!==v.length)throw Error('Asignación de sedes inválida');return [...v];}
 function doGet(e) { return responderJSON_({ok:false,version:92,auth:'required',message:'Use POST autenticado'}); }
 function hteTestSS_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -50,12 +68,14 @@ function hteAuthorized_(ss,u,d) {
   const admin=u.role==='AUDITOR_1' && u.email===HTE_ADMIN_EMAIL;
   const rawLane=accionCarrilAuth_(d);
   const carril=admin && ['AUDITOR 1','AUDITOR 2'].includes(rawLane) ? rawLane : u.role.replace('_',' ');
-  const sede=(s)=>{if(!HTE_BOG.includes(String(s||'').trim().toUpperCase()))throw Error('Sede no autorizada');};
+  const sede=(s)=>{const codigo=String(s||'').trim().toUpperCase();if(!(aud?sedesOperativas92_(u).includes(codigo):sedeOperativaNacional92_(codigo)))throw Error('Sede no autorizada');};
   const accion=d.accion;
+  if(accion==='catalogo_ejecucion92'){catalogoEjecucion92_(u);return;}
   if(['usuarios_listar','usuarios_actualizar','usuarios_pendientes','salud_leer92','salud_alertar92'].includes(accion)){if(!admin)throw Error('Solo administrador');return;}
   if(['precios_leer','precios_historial'].includes(accion))return;
   if(accion==='precios_publicar'){if(!admin)throw Error('Solo administrador');return;}
   if(accion==='diagnostico_conteo92'){if(!admin)throw Error('Solo administrador');sede(d.sucursal);return;}
+  if(['preparar_reinicio92','confirmar_reinicio92'].includes(accion)){if(!admin)throw Error('Solo administrador');sede(d.sucursal);return;}
   if(accion==='recuperar_atalayas2_prueba92'){if(!admin || d.sucursal!=='ATALAYAS 2' || rawLane!=='AUDITOR 1')throw Error('Recuperacion no autorizada');return;}
   if(accion==='leer_datos') {if(d.sucursal){if(!aud)throw Error('Sesión operativa no autorizada');sede(d.sucursal);}return;}
   if(accion==='decision_definitiva'){if(!admin && !(u.role==='CONSULTA' && u.definitiva===true))throw Error('Sin permiso de decisión definitiva');return;}
@@ -67,6 +87,7 @@ function hteAuthorized_(ss,u,d) {
   if(accion==='listar_fotos_vivo')return;
   if(accion==='consultar_foto_vivo'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto)))throw Error('Foto inválida');return;}
   if(accion==='subir_foto_directa'){sede(d.sucursal);if(![1,2].includes(Number(d.numFoto)) || !/^[a-zA-Z0-9_-]{1,80}$/.test(String(d.codigo||'')))throw Error('Foto inválida');return;}
+  if(accion==='preparar_apertura92'){sede(d.sucursal);return;}
   if(accion==='iniciar_sesion_vivo'){sede(d.sesion?.sucursal);if(String(d.sesion?.auditor).replace('_',' ')!==carril)throw Error('Carril no autorizado');return;}
   if(accion==='registrar_bitacora_pistoleo'){sede(d.registro?.sucursal);if(String(d.registro?.carril).replace('_',' ')!==carril)throw Error('Carril no autorizado');d.registro.auditor=admin?'JOHAN (ADMIN)':u.role==='AUDITOR_1'?'JOHAN':'OSCAR';return;}
   if(['sync_disparo_vivo','guardar_auditoria_pistoleo','guardar_cruces_tienda'].includes(accion)){
@@ -91,6 +112,7 @@ function doPost(e) {
     if(d.accion==='auth_info'||d.accion==='auth_renew')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
+    if(d.accion==='catalogo_ejecucion92')return responderJSON_(catalogoEjecucion92_(u));
     if(d.accion==='salud_leer92')return responderJSON_(saludMedir92_(ss));
     if(d.accion==='salud_alertar92'){const m=saludMedir92_(ss);try{return responderJSON_({...m,aviso:saludAvisar92_(ss,m)});}catch(e){return responderJSON_({...m,aviso:{enviado:false,motivo:'ERROR_ENVIO'}});}}
     if(d.accion==='usuarios_pendientes')return responderJSON_({ok:true,total:usuariosListar92_(ss).filter(x=>x.status==='PENDIENTE').length});
@@ -101,6 +123,8 @@ function doPost(e) {
     if(d.accion==='precios_publicar')return responderJSON_(preciosPublicar92_(ss,d,u.email));
     if(d.accion==='decision_definitiva')return responderJSON_(registrarDefinitiva92_(ss,d,u.email));
     if(d.accion==='votar')return responderJSON_(registrarVotoComite_(ss,d,u.email));
+    if(d.accion==='preparar_reinicio92')return responderJSON_(reinicioAuditoria92_(ss,d,u.email,false));
+    if(d.accion==='confirmar_reinicio92')return responderJSON_(reinicioAuditoria92_(ss,d,u.email,true));
     if(d.accion==='diagnostico_conteo92'){etapaDiag92='LECTURA_CARRILES';return responderJSON_(diagnosticoConteo92_(ss,d));}
     if(d.accion==='recuperar_atalayas2_prueba92')return responderJSON_(recuperarAtalayas2Prueba92_(ss,d,u.email));
     if(d.accion==='consultar_foto_comite92')return responderJSON_(consultarFotoComite92_(ss,d));
@@ -108,6 +132,7 @@ function doPost(e) {
     if(u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL){
       const lock=LockService.getScriptLock();lock.waitLock(10000);try{let sh=ss.getSheetByName('BITACORA_ADMIN_AUTH');if(!sh){sh=ss.insertSheet('BITACORA_ADMIN_AUTH');sh.appendRow(['Fecha','Actor','Accion','Sede','Carril','Evento','Estado']);}sh.appendRow([new Date(),HTE_ADMIN_EMAIL,d.accion,String(d.sucursal||d.sesion?.sucursal||d.registro?.sucursal||''),accionCarrilAuth_(d),String(d.eventId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,100),'SOLICITUD_AUTORIZADA']);}finally{lock.releaseLock();}
     }
+    if(d.accion==='listar_fotos_vivo')return responderJSON_({ok:true,lotes:filtrarSedes92_(listarFotosVivo92_(ss),u)});
     return ejecutarOperacionAuth_({postData:{contents:JSON.stringify(d)}});
   }catch(err){if(err.message==='AUTH_CREDENTIAL')return responderJSON_({ok:false,version:92,code:'AUTH_CREDENTIAL',error:'Renovación de credencial requerida.'});if(adminDiag92)return responderJSON_({ok:false,version:92,code:'DIAG_'+etapaDiag92,error:'No se pudo completar el diagnóstico de solo lectura.'});return responderJSON_({ok:false,version:92,error:'Acceso rechazado, operación no autorizada o entorno no habilitado.'});}
 }
@@ -126,11 +151,11 @@ function leerDatosAuth_(e,u) {
   return responderJSON_({
     ok: true,
     version: 92,
-    comite: comite,
-    faltantes: faltantes,
-    sobrantes: sobrantes,
+    comite: u?.role?.startsWith('AUDITOR_')?filtrarSedes92_(comite,u):comite,
+    faltantes: u?.role?.startsWith('AUDITOR_')?filtrarSedes92_(faltantes,u):faltantes,
+    sobrantes: u?.role?.startsWith('AUDITOR_')?filtrarSedes92_(sobrantes,u):sobrantes,
     sesionVivo: sesionVivo,
-    cruces: cruces
+    cruces: u?.role?.startsWith('AUDITOR_')?filtrarSedes92_(cruces,u):cruces
   });
 }
 
@@ -140,6 +165,7 @@ function ejecutarOperacionAuth_(e) {
     const accion = data.accion;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
+    if (accion === 'preparar_apertura92') return responderJSON_(prepararApertura92_(ss,data));
     if (accion === 'configurar_dias_vivo') return responderJSON_(configurarDias92_(ss,data));
     if (accion === 'completar_foto_vivo') return responderJSON_(completarFotoVivo92_(ss,data));
     if (accion === 'listar_fotos_vivo') return responderJSON_({ok:true,lotes:listarFotosVivo92_(ss)});
@@ -151,25 +177,27 @@ function ejecutarOperacionAuth_(e) {
     } else if (accion === 'foto') {
       return responderJSON_(guardarFotoDriveYHoja_(ss, data));
     } else if (accion === 'subir_foto_directa') {
-      const sesion = obtenerSesionPistoleoVivo_(ss, data.sucursal);
-      const item = sesion?.items.find(i => String(i.codigo) === String(data.codigo) && Number(i.cantFisica) > 0);
-      if (!item) throw Error('Producto no contado en esta sede');
-      const url = subirBase64ADrive_(
-        data.base64Data,
-        `${String(data.sucursal || 'HTC').trim()}_${String(data.codigo || 'SKU').trim()}_F${Number(data.numFoto || 1)}_${Date.now()}.jpg`,
-        trazabilidadFoto92_(sesion,item)
-      );
-      return responderJSON_({ ok: true, fotoUrl: url });
+      const lock = LockService.getScriptLock(); lock.waitLock(10000);
+      try {
+        const sesion = obtenerSesionPistoleoVivo_(ss, data.sucursal);
+        if(sesion&&String(sesion.auditoriaId92||'')!==String(data.auditoriaId92||''))throw Error('AUDITORIA_NO_VIGENTE');
+        const item = sesion?.items.find(i => String(i.codigo) === String(data.codigo) && Number(i.cantFisica) > 0);
+        if (!item) throw Error('Producto no contado en esta sede');
+        const url = subirBase64ADrive_(data.base64Data,
+          `${String(data.sucursal).trim().toUpperCase()}_${String(data.codigo).trim()}_F${Number(data.numFoto)}_${Date.now()}.jpg`,
+          trazabilidadFoto92_(sesion,item,Number(data.numFoto)), data.capturaId92);
+        return responderJSON_({ ok: true, fotoUrl: url });
+      } finally { lock.releaseLock(); }
     } else if (accion === 'guardar_auditoria_pistoleo') {
       return responderJSON_(guardarCierrePistoleo_(ss, data));
     } else if (accion === 'iniciar_sesion_vivo') {
-      return responderJSON_(guardarSesionPistoleoVivo_(ss, data.sesion));
+      return responderJSON_(guardarSesionPistoleoVivo_(ss, data.sesion, data.eventId, data.baseApertura92 || "INVALIDA"));
     } else if (accion === 'sync_disparo_vivo') {
       return responderJSON_(aplicarDisparoEnVivo_(ss, data));
     } else if (accion === 'registrar_bitacora_pistoleo') {
-      return responderJSON_(registrarBitacoraPistoleo_(ss, {...(data.registro || {}), eventId: data.eventId}));
+      return responderJSON_(registrarBitacoraPistoleo_(ss, {...(data.registro || {}), eventId: data.eventId}, true));
     } else if (accion === 'guardar_cruces_tienda') {
-      return responderJSON_(guardarCrucesTienda_(ss, data));
+      return responderJSON_(guardarCrucesTienda_(ss, data, true));
     }
 
     return responderJSON_({ ok: false, error: 'Acción no reconocida: ' + accion });
@@ -201,6 +229,7 @@ function ejecutarOperacionAuth_(e) {
 
 function diagnosticoSync92_(mensaje) {
   const m=String(mensaje||'');
+  if(m==='AUDITORIA_NO_VIGENTE')return m;
   const reglas=[[/No hay sesión de esta sede/i,'SIN_SESION_REMOTA'],[/Serial no pertenece al carril/i,'SERIAL_NO_PERTENECE'],[/PLU no existe/i,'PLU_NO_EXISTE'],[/Serial obligatorio/i,'SERIAL_OBLIGATORIO'],[/Serial fuera del teorico/i,'SERIAL_FUERA_TEORICO'],[/Conteo completo/i,'CONTEO_COMPLETO'],[/Conteo serializado inconsistente/i,'CONTEO_INCONSISTENTE'],[/No hay unidad para deshacer/i,'SIN_UNIDAD_DESHACER'],[/Tipo de evento no reconocido/i,'TIPO_EVENTO_INVALIDO'],[/lock|bloqueo|timeout/i,'BLOQUEO_TEMPORAL'],[/cuota|quota|too many|limit exceeded/i,'CUOTA_SERVICIO']];
   return reglas.find(r=>r[0].test(m))?.[1]||'ERROR_INTERNO';
 }
@@ -213,10 +242,11 @@ function responderJSON_(obj) {
 
 // ==================== BITÁCORA INCREMENTAL Y CRUCES BLINDADOS ====================
 
-function registrarBitacoraPistoleo_(ss, r) {
+function registrarBitacoraPistoleo_(ss, r, verificarAuditoria=false) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
+    if(verificarAuditoria) verificarEventoSede92_(ss,r);
     const anulacion=confirmarBitacoraAnuladaPrueba92_(ss,r);
     if(anulacion)return anulacion;
     let sh = ss.getSheetByName('BITACORA_PISTOLEO');
@@ -247,10 +277,14 @@ function registrarBitacoraPistoleo_(ss, r) {
   }
 }
 
-function guardarCrucesTienda_(ss, data) {
+function guardarCrucesTienda_(ss, data, verificarAuditoria=false) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
+    if(verificarAuditoria) {
+      const sesiones=verificarEventoSede92_(ss,data);
+      verificarBitacoraCruceCiclico92_(sesiones,data.cruces);
+    }
     let sh = ss.getSheetByName('CRUCES_INVENTARIO');
     if (!sh) {
       sh = ss.insertSheet('CRUCES_INVENTARIO');
@@ -435,6 +469,12 @@ function obtenerHojaSobrantes_(ss) {
   return sh;
 }
 
+// 11-D1: metadata de consulta; no agrupa ni modifica lotes históricos.
+function fechaComite92_(v){
+  if(v instanceof Date)return Number.isFinite(v.getTime())?v.toISOString():'';
+  return String(v??'').trim();
+}
+function coincideAuditoriaComite92_(actual,solicitada){return String(actual||'').trim()===String(solicitada||'').trim();}
 function leerComite_(ss) {
   const sh = obtenerHojaComite_(ss);
   const lastRow = sh.getLastRow();
@@ -458,6 +498,8 @@ function leerComite_(ss) {
       familia: String(val(r, 'FAMILIA', '') || '').trim(),
       categoria: String(val(r, 'CATEGORIA', '') || '').trim(),
       codigo: String(val(r, 'CODIGO', '') || '').trim(),
+      ...(mapa.AUDITORIAID92?{auditoriaId92:String(val(r,'AUDITORIAID92','')||'')}:{}),
+      fechaAuditoria: fechaComite92_(val(r,'FECHAAUDITORIA','')),
       descripcion: String(val(r, 'DESCRIPCION', '') || '').trim(),
       cantidad: Number(val(r, 'CANTIDAD', 0) || 0),
       seriales: String(val(r, 'SERIALES', '') || '').trim(),
@@ -549,6 +591,7 @@ function registrarVotoComite_(ss, data, actor) {
     if (!['OSMEL','ANGELICA','ORLANDO','ANDRES'].includes(data.evaluador) || !col || !Number.isInteger(fila) || fila < 2 || fila > sh.getLastRow() || !String(data.decision||'').trim()) return { ok: false, error: 'Fila, evaluador o decisión inválidos' };
 
     if (String(sh.getRange(fila,mapa.SUCURSAL).getValue()).trim()!==String(data.sucursal||'').trim() || String(sh.getRange(fila,mapa.CODIGO).getValue()).trim()!==String(data.codigo||'').trim() || String(sh.getRange(fila,mapa.SERIALES).getValue()||'').trim()!==String(data.seriales||'').trim()) return {ok:false,error:'El lote cambió. Refresca antes de votar.'};
+    if(!coincideAuditoriaComite92_(mapa.AUDITORIAID92?sh.getRange(fila,mapa.AUDITORIAID92).getValue():'',data.auditoriaId92))return {ok:false,error:'Auditoría del lote cambió. Refresca antes de votar.'};
     if(/^APROBADO DEFINITIVO:/.test(String(sh.getRange(fila,mapa.CONSENSO).getValue())))return {ok:false,error:"Decisión definitiva registrada; requiere revisión administrativa."};
     let textoVoto;try{textoVoto=detalleVoto92_(data);}catch(e){return {ok:false,error:e.message};}
     if(!actor)return {ok:false,error:'Actor autenticado requerido'};
@@ -620,7 +663,7 @@ function importarLotesComite_(ss, lotes) {
 
 // ==================== SUBIDA DE FOTOS A GOOGLE DRIVE ====================
 
-function subirBase64ADrive_(base64Data, nombreArchivo, trazabilidad) {
+function subirBase64ADrive_(base64Data, nombreArchivo, trazabilidad, capturaId) {
   if (!base64Data) return '';
   hteTestSS_();
   const id = PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
@@ -631,7 +674,26 @@ function subirBase64ADrive_(base64Data, nombreArchivo, trazabilidad) {
   if (!m || m[1].length > 1400000) throw Error('JPEG inválido o demasiado grande');
   const bytes = Utilities.base64Decode(m[1]);
   if (bytes.length < 4 || (bytes[0]&255)!==255 || (bytes[1]&255)!==216 || (bytes[bytes.length-2]&255)!==255 || (bytes[bytes.length-1]&255)!==217) throw Error('JPEG inválido');
-  const blob = Utilities.newBlob(bytes,'image/jpeg',String(nombreArchivo).replace(/[^a-zA-Z0-9_.-]/g,'_'));
+  let nombre=String(nombreArchivo).replace(/[^a-zA-Z0-9_.-]/g,'_');
+  if(trazabilidad?.auditoriaId92){
+    const idAud=String(trazabilidad.auditoriaId92);
+    if(!/^[a-zA-Z0-9_-]{1,100}$/.test(idAud))throw Error('Identidad de evidencia inválida');
+    nombre=nombre.replace(/_(\d+)\.jpg$/,'_AUD_'+idAud+'_$1.jpg');
+  }
+  if(capturaId!=null){
+    if(!/^[a-zA-Z0-9_-]{16,80}$/.test(String(capturaId)))throw Error('Identificador de captura inválido');
+    nombre=nombre.replace(/_\d+\.jpg$/,'_CAP_'+capturaId+'.jpg');
+    const existentes=folder.getFilesByName(nombre);
+    if(existentes.hasNext()){
+      const previo=existentes.next();
+      if(existentes.hasNext()||previo.isTrashed()||previo.getSharingAccess()!==DriveApp.Access.PRIVATE||previo.getMimeType()!=='image/jpeg'||previo.getSize()!==bytes.length||Utilities.base64Encode(previo.getBlob().getBytes())!==m[1])throw Error('Conflicto de captura');
+      // Recupera también un archivo creado antes de una interrupción al escribir metadatos.
+      if(trazabilidad&&!previo.getDescription())previo.setDescription(JSON.stringify(trazabilidad));
+      if(trazabilidad?.auditoriaId92) verificarPropiedadFoto92_(previo,trazabilidad.auditoriaId92,trazabilidad.sucursal,trazabilidad.codigo,trazabilidad.numFoto);
+      return 'https://lh3.googleusercontent.com/d/'+previo.getId()+'=w1000';
+    }
+  }
+  const blob = Utilities.newBlob(bytes,'image/jpeg',nombre);
   const file = folder.createFile(blob);
   if(file.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Imagen no privada');
   if (trazabilidad) file.setDescription(JSON.stringify(trazabilidad));
@@ -702,21 +764,77 @@ function validarFotosCierre92_(ss,data,sucursal,vivo) {
       while(padres.hasNext())if(padres.next().getId()===folderId)pertenece=true;
       const prefijo=(sucursal+'_'+codigo+'_F'+n+'_').replace(/[^a-zA-Z0-9_.-]/g,'_');
       if(!pertenece||!f.getName().startsWith(prefijo)||f.isTrashed()||f.getMimeType()!=='image/jpeg'||f.getSize()>1050000||f.getSharingAccess()!==DriveApp.Access.PRIVATE)error();
+      verificarPropiedadFoto92_(f,vivo.auditoriaId92,sucursal,codigo,n);
     }
   }catch(e){error();}
 }
+// 11-C1: identity stored in the existing result JSON, without rewriting legacy rows.
+function identidadRegistroCierre92_(r){
+  const meta=JSON.parse(String(r[6]||'{}'));
+  return String(meta.auditoriaId92||'');
+}
+function buscarCierreAuditoria92_(rows,sucursal,id){
+  const sede=rows.filter(r=>String(r[0]).trim().toUpperCase()===sucursal);
+  const iguales=sede.filter(r=>identidadRegistroCierre92_(r)===id);
+  if(iguales.length>1||sede.some(r=>r[3]!=='CONFIRMADO'&&identidadRegistroCierre92_(r)!==id))throw Error('Cierre incompleto o duplicado; revisión administrativa');
+  return iguales[0];
+}
+function loteMismaAuditoria92_(l,sucursal,id,codigo){
+  return String(l.sucursal).trim().toUpperCase()===sucursal&&String(l.codigo).trim()===codigo&&(!id||String(l.auditoriaId92||'')===id);
+}
+// 12-A9: validar los resultados cíclicos contra el respaldo, antes de escribir hojas.
+// No habilita por sí solo el cierre ni certifica el conteo físico.
+function validarResultadoCiclico92_(data){
+  const snap=data.respaldoCompleto92,a=alcanceSesion92_(snap);
+  if(a.tipo!=='CICLICO')return;
+  if(data.modoCierre92!=='CICLICO')throw Error('Modo de cierre incompatible con el alcance');
+  const norm=v=>String(v??'').trim().toUpperCase();
+  if(!Array.isArray(data.faltantes)||!Array.isArray(data.sobrantes)||!Array.isArray(data.lotesComite))throw Error('Resultados cíclicos incompletos');
+  const esperados=new Map();
+  for(const i of snap.items){
+    const t=Number(i.cantTeorica),f=Number(i.cantFisica);
+    if(i.cantTeorica==null||i.cantFisica==null||!Number.isSafeInteger(t)||!Number.isSafeInteger(f)||t<0||f<0||f>t)throw Error('Cantidad cíclica inválida');
+    if(t>f)esperados.set(norm(i.codigo),[t,f,t-f]);
+  }
+  for(const r of data.faltantes){
+    const c=norm(r.codigo),v=esperados.get(c);
+    if(!v||JSON.stringify([Number(r.cantTeorica),Number(r.cantFisica),Number(r.faltante)])!==JSON.stringify(v))throw Error('Faltante cíclico inconsistente');
+    esperados.delete(c);
+  }
+  if(esperados.size)throw Error('Faltantes cíclicos incompletos');
+  for(const r of [...data.sobrantes,...data.lotesComite])if(!a.codigos.includes(norm(r.codigo)))throw Error('Resultado fuera del alcance cíclico');
+  const firmaSob=rows=>JSON.stringify(rows.map(r=>JSON.stringify([norm(r.codigo),norm(r.serial),Number(r.sobrante)])).sort());
+  if(firmaSob(data.sobrantes)!==firmaSob(snap.sobrantes||[]))throw Error('Sobrantes cíclicos inconsistentes');
+  if((snap.cruces||[]).length)throw Error('Cruces cíclicos aún no habilitados');
+}
+// Confirmación explícita de diferencias, vinculada al conteo exacto del cierre.
+function validarConfirmacionCiclica92_(data){
+  const s=data.respaldoCompleto92;
+  if(alcanceSesion92_(s).tipo!=='CICLICO')return;
+  const norm=v=>String(v??'').trim().toUpperCase();
+  const confirm=data.confirmacionCiclica92;
+  if(!s.auditoriaId92||!confirm||confirm.auditoriaId92!==s.auditoriaId92||!Array.isArray(confirm.diferencias))throw Error('Confirmación explícita del ciclo requerida');
+  const firma=rows=>JSON.stringify(rows.map(r=>JSON.stringify([norm(r.codigo),r.teorica,r.fisica])).sort());
+  const pendientes=s.items.filter(i=>Number(i.cantFisica)<Number(i.cantTeorica)||Number(i.cantFisica)===0).map(i=>({codigo:i.codigo,teorica:Number(i.cantTeorica),fisica:Number(i.cantFisica)}));
+  if(firma(confirm.diferencias)!==firma(pendientes))throw Error('Confirmación de conteo incompleta o desactualizada');
+}
 function prepararCierreSeguro92_(ss,data,sucursal,auditor) {
   const snap=data.respaldoCompleto92;
+  if(snap?.alcance92?.tipo==='CICLICO')validarResultadoCiclico92_(data);
+  exigirInventarioOperativo92_(snap);
+  validarConfirmacionCiclica92_(data);
+  if(data.modoCierre92==='CICLICO'&&alcanceSesion92_(snap).tipo!=='CICLICO')throw Error('Modo de cierre incompatible con el alcance');
   if(!snap || String(snap.sucursal||'').trim().toUpperCase()!==sucursal || !Array.isArray(snap.items) || !snap.items.length || carril92_(snap.auditor)!==carril92_(auditor))throw Error('Respaldo completo y carril requeridos');
   if(!Array.isArray(data.faltantes)||!Array.isArray(data.sobrantes)||!Array.isArray(data.lotesComite))throw Error('Cierre incompleto');
-  const raw=JSON.stringify({sucursal,auditor,razonSocial:data.razonSocial||'',modo:data.modoCierre92||'',respaldo:snap,faltantes:data.faltantes,sobrantes:data.sobrantes,lotesComite:data.lotesComite});
+  const raw=JSON.stringify({sucursal,auditor,razonSocial:data.razonSocial||'',modo:data.modoCierre92||'',...(snap.alcance92?.tipo==='CICLICO'?{confirmacionCiclica92:data.confirmacionCiclica92}:{}),respaldo:snap,faltantes:data.faltantes,sobrantes:data.sobrantes,lotesComite:data.lotesComite});
   if(raw.length>4000000)throw Error('Respaldo demasiado grande; cierre detenido');
   const digest=huellaCierre92_(raw);
   let sh=ss.getSheetByName('CIERRES_SEGUROS_92');
   if(!sh){sh=ss.insertSheet('CIERRES_SEGUROS_92');sh.appendRow(['Sucursal','Carril','Huella','Estado','Fecha','Partes','Resultado']);}
   const n=sh.getLastRow();
   const rows=n>1?sh.getRange(2,1,n-1,7).getValues():[];
-  const prev=rows.find(r=>r[0]===sucursal);
+  const auditoriaId92=String(snap.auditoriaId92||'');
+  const prev=buscarCierreAuditoria92_(rows,sucursal,auditoriaId92);
   let arch=ss.getSheetByName('RESPALDOS_CIERRE_92');
   if(prev){
     if(prev[2]!==digest||prev[3]!=='CONFIRMADO')throw Error('Existe cierre previo o incompleto para esta sede; requiere revisión administrativa');
@@ -726,21 +844,23 @@ function prepararCierreSeguro92_(ss,data,sucursal,auditor) {
   }
   const vivo=obtenerSesionPistoleoVivo_(ss,sucursal);
   if(!vivo||!vivo.mitadesCargadas?.includes(auditor)||firmaConteoCierre92_(vivo)!==firmaConteoCierre92_(snap))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
+  if(String(vivo.auditoriaId92||'')!==String(snap.auditoriaId92||''))throw Error('AUDITORIA_NO_VIGENTE');
+  verificarAlcances92_([vivo,snap]);
   validarFotosCierre92_(ss,data,sucursal,vivo);
-  // El modelo vigente todavía no separa lotes históricos ni auditorías recurrentes.
+  // Existing historical lots are never overwritten.
   const existentes=leerComite_(ss);
   const cods=data.lotesComite.map(x=>String(x.codigo||'').trim());
-  if(new Set(cods).size!==cods.length||existentes.some(x=>String(x.sucursal).trim().toUpperCase()===sucursal&&cods.includes(String(x.codigo).trim())))throw Error('Lotes duplicados o históricos: cierre detenido para no sobrescribir decisiones');
+  if(new Set(cods).size!==cods.length||existentes.some(x=>cods.some(c=>loteMismaAuditoria92_(x,sucursal,auditoriaId92,c))))throw Error('Lotes duplicados o históricos: cierre detenido para no sobrescribir decisiones');
   if(!arch){arch=ss.insertSheet('RESPALDOS_CIERRE_92');arch.appendRow(['Huella','Parte','Contenido JSON']);}
   const partes=[];for(let i=0;i<raw.length;i+=40000)partes.push([digest,partes.length+1,'J:'+raw.slice(i,i+40000)]);
   const fila=n+1, archivoFila=arch.getLastRow()+1;
   // Registrar intención antes de escribir: un fallo parcial nunca se reintenta a ciegas.
-  sh.getRange(fila,1,1,7).setValues([[sucursal,auditor,digest,'PENDIENTE',new Date(),partes.length,JSON.stringify({archivoFila})]]);
+  sh.getRange(fila,1,1,7).setValues([[sucursal,auditor,digest,'PENDIENTE',new Date(),partes.length,JSON.stringify({archivoFila,...(auditoriaId92?{auditoriaId92}:{})})]]);
   SpreadsheetApp.flush();
   arch.getRange(archivoFila,1,partes.length,3).setValues(partes);
   SpreadsheetApp.flush();
   if(!verificarArchivoCierre92_(arch,archivoFila,partes.length,digest,raw))throw Error('No se verificó el respaldo remoto');
-  return {sh,fila,digest,archivoFila};
+  return {sh,fila,digest,archivoFila,auditoriaId92};
 }
 function verificarArchivoCierre92_(arch,fila,n,digest,raw) {
   if(!Number.isInteger(fila)||fila<2||!Number.isInteger(n)||n<1||n>100)return false;
@@ -748,7 +868,7 @@ function verificarArchivoCierre92_(arch,fila,n,digest,raw) {
   return rows.every((r,i)=>r[0]===digest&&Number(r[1])===i+1&&String(r[2]).startsWith('J:'))&&rows.map(r=>String(r[2]).slice(2)).join('')===raw;
 }
 function confirmarCierreSeguro92_(c,result) {
-  const receipt={...result,cierreConfirmado92:true,huellaCierre92:c.digest,archivoFila:c.archivoFila};
+  const receipt={...result,cierreConfirmado92:true,huellaCierre92:c.digest,archivoFila:c.archivoFila,...(c.auditoriaId92?{auditoriaId92:c.auditoriaId92}:{})};
   SpreadsheetApp.flush();
   const original=c.sh.getRange(c.fila,1,1,7).getValues()[0];
   original[3]='CONFIRMADO'; original[6]=JSON.stringify(receipt);
@@ -759,6 +879,19 @@ function confirmarCierreSeguro92_(c,result) {
   return receipt;
 }
 
+// 11-C2: release only the exact identified session after a verified receipt.
+// Called under the same script lock as the close. Retrying never clears a newer session.
+function liberarCierre92_(ss,sucursal,recibo){
+  const id=String(recibo?.auditoriaId92||'');
+  if(!id||recibo.cierreConfirmado92!==true)return;
+  const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');
+  const fila=sh?filaSesion92_(sh,sucursal,false):0;
+  if(!fila)return;
+  const m=leerSesion92_(sh,fila);
+  if(identidadSesion92_(m)!==id)return;
+  escribirSesion92_(sh,fila,sucursal,null,null);
+  if(leerSesion92_(sh,fila).some(Boolean))throw Error('Liberación del cierre no verificada');
+}
 function guardarCierrePistoleo_(ss, data) {
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
@@ -768,7 +901,7 @@ function guardarCierrePistoleo_(ss, data) {
     const auditor = String(data.auditor || 'AUDITOR 1').trim().toUpperCase();
     const razonSocial = String(data.razonSocial || '').trim().toUpperCase();
     const cierre=prepararCierreSeguro92_(ss,data,sucursal,auditor);
-    if(cierre.previo)return cierre.previo;
+    if(cierre.previo){liberarCierre92_(ss,sucursal,cierre.previo);return cierre.previo;}
 
     const shFalt = obtenerHojaFaltantes_(ss);
     const verificarFilas=[];
@@ -799,8 +932,11 @@ function guardarCierrePistoleo_(ss, data) {
 
     const shCom = obtenerHojaComite_(ss);
     const mapa = asegurarColumnasComite_(shCom);
+    if(cierre.auditoriaId92&&!mapa.AUDITORIAID92){
+      const col=shCom.getLastColumn()+1;
+      shCom.getRange(1,col).setValue('Auditoria_ID92'); mapa.AUDITORIAID92=col;
+    }
     const maxCol = shCom.getLastColumn();
-    const existentes = leerComite_(ss);
     const lotesComite = data.lotesComite || [];
     let insertadosComite = 0;
     const nuevasFilasComite = [];
@@ -809,18 +945,6 @@ function guardarCierrePistoleo_(ss, data) {
       const urlF1 = convertirLinkFoto_(l.foto1 || '');
       const urlF2 = convertirLinkFoto_(l.foto2 || '');
 
-      const previo = existentes.find(x => x.sucursal === sucursal && x.codigo === String(l.codigo).trim());
-      if (previo) {
-        shCom.getRange(previo.fila, mapa['CANTIDAD']).setValue(Number(l.cantidad || previo.cantidad));
-        shCom.getRange(previo.fila, mapa['ESTADO']).setValue(l.estado);
-        shCom.getRange(previo.fila, mapa['OBSERVACION']).setValue(l.observacion);
-        if (l.precioVenta) shCom.getRange(previo.fila, mapa['PRECIOVENTA']).setValue(Number(l.precioVenta));
-        if (l.familia) shCom.getRange(previo.fila, mapa['FAMILIA']).setValue(String(l.familia).trim().toUpperCase());
-        if (l.categoria) shCom.getRange(previo.fila, mapa['CATEGORIA']).setValue(String(l.categoria).trim().toUpperCase());
-        if (razonSocial) shCom.getRange(previo.fila, mapa['RAZONSOCIAL']).setValue(razonSocial);
-        if (urlF1) shCom.getRange(previo.fila, mapa['FOTO1PRODUCTO']).setValue(urlF1);
-        if (urlF2) shCom.getRange(previo.fila, mapa['FOTO2CAJAESTADO']).setValue(urlF2);
-      } else {
         const row = new Array(maxCol).fill('');
         row[mapa['SUCURSAL'] - 1] = sucursal;
         row[mapa['RAZONSOCIAL'] - 1] = razonSocial || String(l.razonSocial || '').trim().toUpperCase();
@@ -840,9 +964,9 @@ function guardarCierrePistoleo_(ss, data) {
         row[mapa['FOTO1PRODUCTO'] - 1] = urlF1;
         row[mapa['FOTO2CAJAESTADO'] - 1] = urlF2;
         row[mapa['FECHAAUDITORIA'] - 1] = fecha;
+        if(mapa.AUDITORIAID92)row[mapa.AUDITORIAID92-1]=cierre.auditoriaId92||'';
         nuevasFilasComite.push(row);
         insertadosComite += 1;
-      }
     });
 
     if (nuevasFilasComite.length > 0) {
@@ -853,12 +977,14 @@ function guardarCierrePistoleo_(ss, data) {
     SpreadsheetApp.flush();
     const comparable=v=>v instanceof Date?String(v.getTime()):String(v??'');
     for(const [rango,esperadas] of verificarFilas){const leidas=rango.getValues();if(leidas.length!==esperadas.length||esperadas.some((r,i)=>r.some((v,j)=>comparable(v)!==comparable(leidas[i][j]))))throw Error('No se verificaron las filas del cierre');}
-    return confirmarCierreSeguro92_(cierre,{
+    const recibo=confirmarCierreSeguro92_(cierre,{
       ok: true,
       faltantesGuardados: faltantes.length,
       sobrantesGuardados: sobrantes.length,
       insertadosComite: insertadosComite
     });
+    liberarCierre92_(ss,sucursal,recibo);
+    return recibo;
   } finally {
     lock.releaseLock();
   }
@@ -942,8 +1068,41 @@ function fijarPreciosImportacion92_(ss,sesion,otra){
     Object.assign(i,{precioVenta:r?r.precio:p,precioLike:p,ivaMaestro:r?.iva||'PENDIENTE',versionPrecio:id,fuentePrecio:r?'MAESTRO':p?'LIKE':'PENDIENTE'});
   }
 }
+// 12-A7: contrato de alcance persistible. Activación cíclica aún bloqueada.
+function alcanceSesion92_(s){
+  const a=s?.alcance92;
+  if(a==null)return {tipo:'TOTAL',codigos:[]};
+  if(a.tipo==='TOTAL'&&Array.isArray(a.codigos)&&!a.codigos.length)return {tipo:'TOTAL',codigos:[]};
+  if(a.tipo!=='CICLICO'||!Array.isArray(a.codigos)||!a.codigos.length)throw Error('Alcance inválido');
+  const norm=v=>String(v??'').trim().toUpperCase();
+  const codigos=a.codigos.map(norm).sort();
+  if(codigos.some(c=>!c)||new Set(codigos).size!==codigos.length)throw Error('Alcance duplicado o vacío');
+  const items=(s.items||[]).map(i=>norm(i.codigo)).sort();
+  if(JSON.stringify(items)!==JSON.stringify(codigos))throw Error('Items fuera del alcance o incompletos');
+  return {tipo:'CICLICO',codigos};
+}
+function verificarAlcances92_(sesiones){
+  const firmas=sesiones.filter(Boolean).map(s=>JSON.stringify(alcanceSesion92_(s)));
+  if(firmas.some(f=>f!==firmas[0]))throw Error('Alcances de inventario incompatibles');
+}
+function exigirInventarioOperativo92_(s){
+  alcanceSesion92_(s);
+}
+// 12-A13: la bitácora independiente no puede eludir la barrera de movimientos.
+function verificarBitacoraCruceCiclico92_(sesiones,cruces){
+  if(!sesiones.some(s=>s&&alcanceSesion92_(s).tipo==='CICLICO'))return;
+  if(!Array.isArray(cruces)||cruces.length)throw Error('Cruces cíclicos aún no habilitados');
+}
+function verificarMovimientoCiclico92_(s,p){
+  const a=alcanceSesion92_(s);
+  if(a.tipo!=='CICLICO')return;
+  if(p.tipo==='CRUCE')throw Error('Cruce cíclico aún no habilitado');
+  const codigo=String(p.codigo||p.codigoFaltante||'').trim().toUpperCase();
+  if(!a.codigos.includes(codigo))throw Error('PLU fuera del alcance cíclico');
+}
 function comprimirSesionLigera_(sesion) {
   return {
+    ...(sesion.alcance92 ? {alcance92:alcanceSesion92_(sesion)} : {}),
     sucursal: String(sesion.sucursal || 'TIENDA').trim().toUpperCase(),
     razonSocial: String(sesion.razonSocial || '').trim().toUpperCase(),
     auditor: String(sesion.auditor || 'AUDITOR 1').trim().toUpperCase(),
@@ -971,9 +1130,44 @@ function comprimirSesionLigera_(sesion) {
   };
 }
 
+// 12-A14: comprobar el conjunto completo antes de persistir un movimiento cíclico.
+function verificarCarrilesCiclicos92_(m1,m2){
+  const mitades=[m1,m2].filter(Boolean);
+  verificarAlcances92_(mitades);
+  if(!mitades.length||alcanceSesion92_(mitades[0]).tipo!=='CICLICO')return;
+  const norm=v=>String(v??'').trim().toUpperCase();
+  const base=new Map(),teoricos=new Map(),escaneados=new Set(),sobrantes=new Set();
+  for(const m of mitades){
+    for(const i of m.items){
+      const c=norm(i.codigo),t=Number(i.cantTeorica),f=Number(i.cantFisica);
+      if(i.cantTeorica==null||i.cantFisica==null||!Number.isSafeInteger(t)||!Number.isSafeInteger(f)||t<0||f<0||f>t)throw Error('Cantidad cíclica inválida');
+      validarConteoSerial92_(i);
+      const lista=(i.serialesTeoricos||[]).map(norm).sort();
+      const firma=JSON.stringify([t,lista]);
+      const prev=base.get(c);
+      if(prev&&prev.firma!==firma)throw Error('Maestros cíclicos distintos entre carriles');
+      const suma=(prev?.suma||0)+f;
+      if(suma>t)throw Error('Conteo conjunto excede el teórico; registrar sobrante');
+      base.set(c,{firma,suma});
+      for(const ser of lista){if(teoricos.has(ser)&&teoricos.get(ser)!==c)throw Error('Serial teórico asociado a varios PLU');teoricos.set(ser,c);}
+      for(const ser of (i.serialesEscaneados||[]).map(norm)){
+        if(!ser||escaneados.has(ser))throw Error('Serial repetido entre carriles');
+        escaneados.add(ser);
+      }
+    }
+    for(const r of m.sobrantes||[]){
+      const c=norm(r.codigo),ser=norm(r.serial),n=Number(r.sobrante);
+      if(!alcanceSesion92_(m).codigos.includes(c)||!Number.isSafeInteger(n)||n<=0)throw Error('Sobrante cíclico inválido');
+      if(ser){if(n!==1||sobrantes.has(ser))throw Error('Serial sobrante repetido');sobrantes.add(ser);}
+    }
+  }
+  for(const ser of sobrantes)if(escaneados.has(ser)||teoricos.has(ser))throw Error('Serial sobrante coincide con el maestro o conteo');
+}
 function unificarDosMitades_(m1, m2) {
   const base = m1 || m2;
   if (!base) return null;
+  verificarCarrilesCiclicos92_(m1,m2);
+  const ciclico92=alcanceSesion92_(base).tipo==='CICLICO';
 
   const mapaItems = {};
   const incorporarItem = (it) => {
@@ -1026,9 +1220,14 @@ function unificarDosMitades_(m1, m2) {
   (m1?.items || []).forEach(incorporarItem);
   (m2?.items || []).forEach(incorporarItem);
 
+  if(ciclico92)for(const [n,m] of [m1,m2].entries())if(m)for(const i of m.items){
+    const it=mapaItems[i.codigo];it.fisicoPorAuditor=it.fisicoPorAuditor||{};it.fisicoPorAuditor['AUDITOR '+(n+1)]=Number(i.cantFisica);
+  }
   Object.values(mapaItems).forEach(it=>{if(it.serialesTeoricos.length){it.cantTeorica=it.serialesTeoricos.length;it.cantFisica=it.serialesEscaneados.length;} });
   return {
     sucursal: base.sucursal,
+    ...(base.alcance92 ? {alcance92:alcanceSesion92_(base)} : {}),
+    ...(identidadSesion92_([m1,m2]) ? {auditoriaId92:identidadSesion92_([m1,m2])} : {}),
     razonSocial: base.razonSocial || m1?.razonSocial || m2?.razonSocial || '',
     mitadesCargadas: [m1 ? 'AUDITOR 1' : null, m2 ? 'AUDITOR 2' : null].filter(Boolean),
     minDias: diasSesion92_(base),
@@ -1057,22 +1256,104 @@ function leerPartesDesdeColumnas_(sh, fila, colInicio, maxPartes) {
   return vals.map(v => String(v || '')).join('').trim();
 }
 
-function guardarSesionPistoleoVivo_(ss,sesion) {
+// 11-A: identidad de una nueva sesión, compartida por ambos carriles.
+// Las sesiones anteriores sin ID se conservan sin migración automática.
+function identidadSesion92_(m) {
+  const activas=m.filter(Boolean);
+  const ids=activas.map(x=>String(x.auditoriaId92||''));
+  if(ids.some(x=>x!==ids[0]))throw Error('Identidades de auditoría incompatibles');
+  return ids[0]||'';
+}
+// Debe llamarse dentro del bloqueo que protege la escritura.
+function verificarIdentidadEvento92_(m,id){
+  if(!m.some(Boolean))throw Error('No hay sesión de esta sede');
+  if(identidadSesion92_(m)!==String(id||''))throw Error('AUDITORIA_NO_VIGENTE');
+}
+function verificarEventoSede92_(ss,d){
+  const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');
+  const fila=sh?filaSesion92_(sh,String(d.sucursal||'').trim().toUpperCase(),false):0;
+  const sesiones=leerSesion92_(sh,fila);
+  verificarIdentidadEvento92_(sesiones,d.auditoriaId92);
+  return sesiones;
+}
+function idNuevaAuditoria92_(m,eventId){
+  const existente=identidadSesion92_(m);
+  if(m.some(Boolean))return existente;
+  if(!eventId)return ''; // Compatibilidad con funciones internas y pruebas anteriores.
+  if(!/^[a-zA-Z0-9_-]{16,100}$/.test(String(eventId)))throw Error('Identificador de apertura inválido');
+  return Utilities.getUuid();
+}
+// 11-B2C: una apertura requiere observar previamente el estado exacto del servidor.
+function baseApertura92_(sh,fila,m){
+  const marca=fila&&fila<=sh.getLastRow()?String(sh.getRange(fila,12).getValue()||''):'';
+  return huellaCierre92_(JSON.stringify([marca,m]));
+}
+function prepararApertura92_(ss,d){
+  if(!sedeOperativaNacional92_(String(d.sucursal||'').trim().toUpperCase()))throw Error('Sede no operativa');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=obtenerHojaSesionVivo_(ss),suc=String(d.sucursal).trim().toUpperCase(),fila=filaSesion92_(sh,suc,false),m=leerSesion92_(sh,fila);
+    return {ok:true,sucursal:suc,baseApertura92:baseApertura92_(sh,fila,m),auditoriaId92:identidadSesion92_(m),activa:m.some(Boolean)};
+  }finally{lock.releaseLock();}
+}
+function verificarApertura92_(sh,fila,m,sesion,eventId,base){
+  if(!/^[a-zA-Z0-9_-]{16,100}$/.test(String(eventId||''))||base!==baseApertura92_(sh,fila,m))throw Error('AUDITORIA_NO_VIGENTE');
+  if(String(sesion.auditoriaId92||'')!==identidadSesion92_(m))throw Error('AUDITORIA_NO_VIGENTE');
+  if(!m.some(Boolean)&&((sesion.items||[]).some(i=>Number(i.cantFisica||0)!==0||(i.serialesEscaneados||[]).length||i.foto1||i.foto2)||(sesion.sobrantes||[]).length||(sesion.cruces||[]).length))throw Error('Apertura debe comenzar en cero');
+}
+function guardarSesionPistoleoVivo_(ss,sesion,eventId,baseApertura) {
   if(!sesion?.sucursal)return {ok:false,error:'Sesión inválida'};
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
     const sh=obtenerHojaSesionVivo_(ss), suc=String(sesion.sucursal).trim().toUpperCase(), fila=filaSesion92_(sh,suc,true), lane=carril92_(sesion.auditor), m=leerSesion92_(sh,fila);
+    exigirInventarioOperativo92_(sesion);
+    verificarAlcances92_([...m,sesion]);
+    if(alcanceSesion92_(sesion).tipo==='CICLICO'&&baseApertura===undefined)throw Error('Apertura cíclica requiere ticket');
+    if(baseApertura!==undefined)verificarApertura92_(sh,fila,m,sesion,eventId,baseApertura);
+    const auditoriaId92=idNuevaAuditoria92_(m,eventId);
+    if(sesion.auditoriaId92 && sesion.auditoriaId92!==auditoriaId92)throw Error('La auditoría cambió; recupera la sesión vigente');
     let cambio = false;
-    if(!m[lane]) {for(const i of sesion.items||[])validarConteoSerial92_(i);fijarPreciosImportacion92_(ss,sesion,m[1-lane]);m[lane]=comprimirSesionLigera_(sesion);m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
+    if(!m[lane]) {for(const i of sesion.items||[])validarConteoSerial92_(i);fijarPreciosImportacion92_(ss,sesion,m[1-lane]);m[lane]=comprimirSesionLigera_(sesion);if(auditoriaId92)m[lane].auditoriaId92=auditoriaId92;m[lane].eventos92=[];m[lane].minDias=diasSesion92_(m[1-lane]);cambio=true;}
     for (const mitad of m) {
       if (mitad && String(mitad.razonSocial || '').trim().toUpperCase() === String(sesion.razonSocial || '').trim().toUpperCase()) {
         if (completarCostos92_(mitad, sesion)) cambio=true;
       }
     }
+    verificarCarrilesCiclicos92_(...m);
     if(cambio) escribirSesion92_(sh,fila,suc,...m);
     return {ok:true,sesion:unificarDosMitades_(...m)};
   } finally {lock.releaseLock();}
 }
+// 11-B1: preparación y descarte remoto con respaldo verificable.
+// No desplegar hasta completar las barreras de eventos y el cliente (11-B2).
+function reinicioAuditoria92_(ss,d,actor,confirmar){
+  if(actor!==HTE_ADMIN_EMAIL)throw Error('Solo administrador');
+  const sede=String(d.sucursal||'').trim().toUpperCase();
+  if(!sedeOperativaNacional92_(sede))throw Error('Sede inválida');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');
+    const fila=sh?filaSesion92_(sh,sede,false):0;
+    const m=leerSesion92_(sh,fila);
+    const id=identidadSesion92_(m);
+    const cierres=ss.getSheetByName('CIERRES_SEGUROS_92');
+    if(cierres&&cierres.getLastRow()>1&&cierres.getRange(2,1,cierres.getLastRow()-1,7).getValues().some(r=>String(r[0]).trim().toUpperCase()===sede&&(r[3]!=='CONFIRMADO'||identidadRegistroCierre92_(r)===id)))throw Error('Sede con cierre previo o pendiente; revisión requerida');
+    if(!id||!fila)throw Error('No hay auditoría identificada; revisión requerida');
+    const raw=JSON.stringify(m), huella=huellaCierre92_(raw);
+    if(!confirmar)return {ok:true,sucursal:sede,auditoriaId92:id,huella,carriles:m.filter(Boolean).length};
+    if(d.auditoriaId92!==id||d.huella!==huella)throw Error('La auditoría cambió; vuelva a consultar');
+    let arch=ss.getSheetByName('DESCARTES_AUDITORIA_92');
+    if(!arch){arch=ss.insertSheet('DESCARTES_AUDITORIA_92');arch.appendRow(['Huella','Parte','Contenido JSON']);}
+    const partes=[];for(let i=0;i<raw.length;i+=40000)partes.push([huella,partes.length+1,'J:'+raw.slice(i,i+40000)]);
+    const inicio=arch.getLastRow()+1;
+    arch.getRange(inicio,1,partes.length,3).setValues(partes);SpreadsheetApp.flush();
+    if(!verificarArchivoCierre92_(arch,inicio,partes.length,huella,raw))throw Error('Respaldo de descarte no verificado');
+    escribirSesion92_(sh,fila,sede,null,null);
+    if(leerSesion92_(sh,fila).some(Boolean))throw Error('Descarte no verificado');
+    return {ok:true,sucursal:sede,auditoriaId92:id,huella,archivoFila:inicio,partes:partes.length};
+  }finally{lock.releaseLock();}
+}
+
 function obtenerSesionPistoleoVivo_(ss,sucursal) {
   if(!sucursal)return null;
   const sh=obtenerHojaSesionVivo_(ss),fila=filaSesion92_(sh,String(sucursal).trim().toUpperCase(),false);
@@ -1159,6 +1440,8 @@ function aplicarDisparoEnVivo_(ss,p) {
   try {
     const sh=obtenerHojaSesionVivo_(ss),suc=String(p.sucursal).trim().toUpperCase(),fila=filaSesion92_(sh,suc,false),lane=carril92_(p.auditor),m=leerSesion92_(sh,fila);
     if(!fila||(!m[0]&&!m[1]))throw Error('No hay sesión de esta sede');
+    verificarIdentidadEvento92_(m,p.auditoriaId92);
+    m.filter(Boolean).forEach(s=>{verificarMovimientoCiclico92_(s,p);exigirInventarioOperativo92_(s);});
     if(!m[lane]) {const otro=m[1-lane];m[lane]=JSON.parse(JSON.stringify(otro));m[lane].auditor='AUDITOR '+(lane+1);m[lane].eventos92=[];m[lane].sobrantes=[];m[lane].cruces=[];m[lane].items.forEach(i=>{i.cantFisica=0;i.serialesEscaneados=[];i.foto1='';i.foto2='';});}
     const obj=m[lane],otro=m[1-lane];obj.eventos92=obj.eventos92||[];
     const rec=obj.reconciliacionPrueba92?.eventos.find(e=>e.body.eventId===p.eventId);
@@ -1167,7 +1450,7 @@ function aplicarDisparoEnVivo_(ss,p) {
     const it=obj.items.find(i=>String(i.codigo)===String(p.codigo||p.codigoFaltante));
     const err=msg=>{throw Error(msg);};
     const serial=String(p.serial||'').trim().toUpperCase();
-    const foto=i=>{if(p.foto1)i.foto1=convertirLinkFoto_(p.foto1);if(p.foto2)i.foto2=convertirLinkFoto_(p.foto2);};
+    const foto=i=>{for(const n of [1,2]){const campo='foto'+n;if(!p[campo])continue;const url=convertirLinkFoto_(p[campo]);if(obj.auditoriaId92){const id=idFotoVivo92_(url);if(!id)throw Error('Evidencia no confirmada');archivoFotoPrivada92_(id,suc,String(i.codigo),n,obj.auditoriaId92);}i[campo]=url;}};
     if(p.tipo==='ITEM_OK'){
       if(!it)err('PLU no existe en el carril');
       const teoricos=(it.serialesTeoricos||[]).map(v=>String(v).trim().toUpperCase());
@@ -1193,6 +1476,7 @@ function aplicarDisparoEnVivo_(ss,p) {
       if(p.tipo==='CRUCE'){if(!it||it.cantFisica>=it.cantTeorica)err('No existe faltante disponible');it.cantFisica++;obj.cruces.push(p.cruceInfo);}
       const ex=obj.sobrantes[idx];ex.sobrante--;if(ex.sobrante<=0)obj.sobrantes.splice(idx,1);else ex.valorSobrante=ex.sobrante*ex.costoUnit;
     }else err('Tipo de evento no reconocido');
+    verificarCarrilesCiclicos92_(...m);
     obj.eventos92.push(p.eventId);escribirSesion92_(sh,fila,suc,...m);
     return {ok:true,sesion:unificarDosMitades_(...m)};
   }finally{lock.releaseLock();}
@@ -1233,12 +1517,12 @@ function listarFotosVivo92_(ss) {
     const lotes = [];
     sedes.forEach((r,n) => {
       const sede = String(r[0] || '').trim().toUpperCase();
-      if (!HTE_BOG.includes(sede)) return;
+      if (!sedeOperativaNacional92_(sede)) return;
       const sesion = unificarDosMitades_(...leerSesion92_(sh,n+2));
       if (!sesion || String(sesion.sucursal).trim().toUpperCase() !== sede) return;
       for (const i of sesion.items) {
         if (!loteFotoElegible92_(i,sesion)) continue;
-        lotes.push({sucursal:sede,codigo:String(i.codigo),descripcion:String(i.descripcion||''),dias:i.dias,minDias:sesion.minDias,cantidad:i.cantFisica,seriales:i.serialesEscaneados||[],estado:i.estado,observacion:i.observacion,foto1:Boolean(idFotoVivo92_(i.foto1)),foto2:Boolean(idFotoVivo92_(i.foto2))});
+        lotes.push({sucursal:sede,auditoriaId92:sesion.auditoriaId92||'',codigo:String(i.codigo),descripcion:String(i.descripcion||''),dias:i.dias,minDias:sesion.minDias,cantidad:i.cantFisica,seriales:i.serialesEscaneados||[],estado:i.estado,observacion:i.observacion,foto1:Boolean(idFotoVivo92_(i.foto1)),foto2:Boolean(idFotoVivo92_(i.foto2))});
       }
     });
     return lotes;
@@ -1251,32 +1535,35 @@ function idFotoVivo92_(url) {
 function consultarFotoVivo92_(ss,d) {
   const sede=String(d.sucursal||'').trim().toUpperCase();
   const num=Number(d.numFoto);
-  if(!HTE_BOG.includes(sede)||![1,2].includes(num))throw Error('Foto inválida');
+  if(!sedeOperativaNacional92_(sede)||![1,2].includes(num))throw Error('Foto inválida');
   const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');
   if(!sh)throw Error('No hay sesión');
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   let id;
   try {
-    const sesion=unificarDosMitades_(...leerSesion92_(sh,filaSesion92_(sh,sede,false)));
+    const m=leerSesion92_(sh,filaSesion92_(sh,sede,false));
+    verificarIdentidadEvento92_(m,d.auditoriaId92);
+    const sesion=unificarDosMitades_(...m);
     const item=sesion?.items.find(i=>String(i.codigo)===String(d.codigo)&&loteFotoElegible92_(i,sesion));
     const ref=String(item?.['foto'+num]||'');
     if(d.referencia!==undefined&&String(d.referencia)!==ref)return {ok:false,error:'Evidencia modificada'};
     id=idFotoVivo92_(ref);
   } finally {lock.releaseLock();}
   if(!id) return {ok:false,error:'No hay evidencia vinculada'};
-  return leerFotoPrivada92_(id,sede,String(d.codigo),num);
+  return leerFotoPrivada92_(id,sede,String(d.codigo),num,d.auditoriaId92);
 }
 
 function consultarFotoComite92_(ss,d){
   const sede=String(d.sucursal||'').trim().toUpperCase(),codigo=String(d.codigo||''),num=Number(d.numFoto);
-  if(!HTE_BOG.includes(sede)||!Number.isInteger(d.fila)||d.fila<2||![1,2].includes(num))throw Error('Foto inválida');
+  if(!sedeOperativaNacional92_(sede)||!Number.isInteger(d.fila)||d.fila<2||![1,2].includes(num))throw Error('Foto inválida');
   const lote=leerComite_(ss).find(x=>x.fila===d.fila&&String(x.sucursal).trim().toUpperCase()===sede&&String(x.codigo)===codigo);
+  if(!lote||!coincideAuditoriaComite92_(lote.auditoriaId92,d.auditoriaId92))return {ok:false,error:'Auditoría de evidencia distinta'};
   const id=idFotoVivo92_(lote?.['foto'+num]);
   if(!id||String(lote['foto'+num])!==String(d.referencia||''))return {ok:false,error:'Evidencia no vinculada o modificada'};
-  return leerFotoPrivada92_(id,sede,codigo,num);
+  return leerFotoPrivada92_(id,sede,codigo,num,lote.auditoriaId92);
 }
 
-function leerFotoPrivada92_(id,sede,codigo,num){
+function archivoFotoPrivada92_(id,sede,codigo,num,auditoriaId){
   const folderId=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
   if(folderId!=='17wfppk_zKqD6yPTAJfRAQzIwnBCwIjA-')throw Error('Carpeta no autorizada');
   const folder=DriveApp.getFolderById(folderId);
@@ -1286,6 +1573,11 @@ function leerFotoPrivada92_(id,sede,codigo,num){
   while(parents.hasNext())if(parents.next().getId()===folderId)pertenece=true;
   const prefijo=(sede+'_'+codigo+'_F'+num+'_').replace(/[^a-zA-Z0-9_.-]/g,'_');
   if(!pertenece||!file.getName().startsWith(prefijo)||file.isTrashed()||file.getMimeType()!=='image/jpeg'||file.getSize()>1050000||file.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Imagen no autorizada');
+  verificarPropiedadFoto92_(file,auditoriaId,sede,codigo,num);
+  return file;
+}
+function leerFotoPrivada92_(id,sede,codigo,num,auditoriaId){
+  const file=archivoFotoPrivada92_(id,sede,codigo,num,auditoriaId);
   return {ok:true,imagen:'data:image/jpeg;base64,'+Utilities.base64Encode(file.getBlob().getBytes()),trazabilidad:leerTrazabilidadFoto92_(file.getDescription())};
 }
 
@@ -1298,6 +1590,7 @@ function configurarDias92_(ss,d){
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');if(!sh)throw Error('No hay sesión');
  const fila=filaSesion92_(sh,suc,false),m=leerSesion92_(sh,fila);if(!fila||!m.some(Boolean))throw Error('No hay sesión');
+ verificarIdentidadEvento92_(m,d.auditoriaId92);
  for(const mitad of m){if(!mitad)continue;const anterior=diasSesion92_(mitad);for(const i of mitad.items){if(Number(i.cantFisica)>0&&Number(i.dias)>=Math.min(anterior,dias))i.fotoRequerida=true;}mitad.minDias=dias;}
  escribirSesion92_(sh,fila,suc,...m);return {ok:true,minDias:dias};
  }finally{lock.releaseLock();}
@@ -1306,27 +1599,54 @@ function configurarDias92_(ss,d){
 // Completar solo una evidencia ausente; no cambia cantidades ni eventos.
 function completarFotoVivo92_(ss,d){
  const sede=String(d.sucursal||'').trim().toUpperCase(), codigo=String(d.codigo||''), num=Number(d.numFoto), campo='foto'+num;
- if(!HTE_BOG.includes(sede)||![1,2].includes(num)||! /^[a-zA-Z0-9_-]{1,80}$/.test(codigo)||!d.base64Data)throw Error('Foto inválida');
+ if(!sedeOperativaNacional92_(sede)||![1,2].includes(num)||! /^[a-zA-Z0-9_-]{1,80}$/.test(codigo)||!d.base64Data)throw Error('Foto inválida');
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{
   const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');if(!sh)throw Error('No hay sesión');
   const fila=filaSesion92_(sh,sede,false);if(!fila)throw Error('No hay sesión');
-  const m=leerSesion92_(sh,fila), sesion=unificarDosMitades_(...m);
+  const m=leerSesion92_(sh,fila);
+  verificarIdentidadEvento92_(m,d.auditoriaId92);
+  const sesion=unificarDosMitades_(...m);
   const it=sesion?.items.find(i=>String(i.codigo)===codigo);
   if(!it||Number(it.cantFisica)<=0||!loteFotoElegible92_(it,sesion))throw Error('Producto no contado o no elegible');
   const coincidencias=m.flatMap(z=>(z?.items||[]).filter(i=>String(i.codigo)===codigo));
-  if(coincidencias.some(i=>i[campo]))return {ok:false,error:'Ya existe evidencia. Actualiza la lista.'};
-  const url=subirBase64ADrive_(d.base64Data,`${sede}_${codigo}_F${num}_${Date.now()}.jpg`,trazabilidadFoto92_(sesion,it));
+  const existentes=[...new Set(coincidencias.map(i=>String(i[campo]||'')).filter(Boolean))];
+  if(existentes.length){
+    if(existentes.length===1){
+      const previo=confirmarReintentoFotoVivo92_(existentes[0],d,sesion,sede,codigo,num);
+      if(previo)return previo;
+    }
+    return {ok:false,error:'Ya existe evidencia. Actualiza la lista.'};
+  }
+  const url=subirBase64ADrive_(d.base64Data,`${sede}_${codigo}_F${num}_${Date.now()}.jpg`,trazabilidadFoto92_(sesion,it,num),d.capturaId92);
   if(!idFotoVivo92_(url))throw Error('Imagen no guardada');
   const objetivo=coincidencias.find(i=>Number(i.cantFisica)>0);if(!objetivo)throw Error('Producto no contado');
   objetivo[campo]=url;objetivo.fotoRequerida=true;
   escribirSesion92_(sh,fila,sede,...m);
-  return {ok:true,numFoto:num,trazabilidad:trazabilidadFoto92_(sesion,it)};
+  return {ok:true,numFoto:num,trazabilidad:trazabilidadFoto92_(sesion,it,num)};
  }finally{lock.releaseLock();}
 }
 
+// Repetir la misma captura confirma la evidencia existente sin crear otra ni reemplazarla.
+function confirmarReintentoFotoVivo92_(url,d,sesion,sede,codigo,num){
+  const captura=String(d.capturaId92||'');
+  if(!/^[a-zA-Z0-9_-]{16,80}$/.test(captura))return null;
+  const id=idFotoVivo92_(url);if(!id)return null;
+  const f=archivoFotoPrivada92_(id,sede,codigo,num,sesion.auditoriaId92);
+  if(!f.getName().endsWith('_CAP_'+captura+'.jpg'))return null;
+  const b='data:image/jpeg;base64,'+Utilities.base64Encode(f.getBlob().getBytes());
+  if(b!==String(d.base64Data||''))throw Error('Conflicto de captura');
+  return {ok:true,numFoto:num,duplicado:true,trazabilidad:leerTrazabilidadFoto92_(f.getDescription())};
+}
+
 // Metadatos del servidor por archivo, nunca inferidos para fotos anteriores.
-function trazabilidadFoto92_(sesion,item){return {tipo:'HTE_FOTO_V92',minDias:diasSesion92_(sesion),dias:Number(item.dias||0)};}
+function trazabilidadFoto92_(sesion,item,num){return {tipo:'HTE_FOTO_V92',minDias:diasSesion92_(sesion),dias:Number(item.dias||0),...(sesion.auditoriaId92?{auditoriaId92:String(sesion.auditoriaId92),sucursal:String(sesion.sucursal).trim().toUpperCase(),codigo:String(item.codigo),numFoto:Number(num)}:{})};}
+// Una evidencia nueva no puede vincularse a otra auditoría; no se infiere propiedad histórica.
+function verificarPropiedadFoto92_(file,auditoriaId,sede,codigo,num){
+  if(!auditoriaId)return; // Los registros legados conservan sus verificaciones previas.
+  let t;try{t=JSON.parse(file.getDescription()||'{}');}catch(e){throw Error('Propiedad de evidencia no verificable');}
+  if(t.tipo!=='HTE_FOTO_V92'||t.auditoriaId92!==String(auditoriaId)||t.sucursal!==String(sede).trim().toUpperCase()||t.codigo!==String(codigo)||t.numFoto!==Number(num))throw Error('Propiedad de evidencia no verificable');
+}
 function leerTrazabilidadFoto92_(raw){try{const t=JSON.parse(raw);if(t.tipo==='HTE_FOTO_V92'&&Number.isInteger(t.minDias)&&t.minDias>=1&&t.minDias<=36500&&Number.isFinite(t.dias))return {minDias:t.minDias,dias:t.dias};}catch(e){}return null;}
 
 // Maestro de precios: versiones completas, independientes del inventario.
@@ -1371,6 +1691,7 @@ function registrarDefinitiva92_(ss,d,actor){
     if(!Number.isInteger(f)||f<2||f>sh.getLastRow())return {ok:false,error:'Lote inválido'};
     const get=k=>String(sh.getRange(f,m[k]).getValue()??'').trim();
     if(['SUCURSAL','CODIGO','SERIALES','CANTIDAD','COSTOUNIT'].some(k=>get(k)!==String(d[{SUCURSAL:'sucursal',CODIGO:'codigo',SERIALES:'seriales',CANTIDAD:'cantidad',COSTOUNIT:'costoUnit'}[k]]??'').trim()))return {ok:false,error:'Lote cambió; refresca'};
+    if(!coincideAuditoriaComite92_(m.AUDITORIAID92?get('AUDITORIAID92'):'',d.auditoriaId92))return {ok:false,error:'Auditoría del lote cambió; refresca'};
     if(!get('ORLANDO')||!get('ANDRES'))return {ok:false,error:'Faltan votos obligatorios'};
     if(get('CONSENSO')!==String(d.base||'').trim())return {ok:false,error:'La decisión cambió; refresca'};
     if(['ORLANDO','ANDRES','OSMEL','ANGELICA'].some(k=>get(k)!==String(d.votos?.[k]||'').trim()))return {ok:false,error:'Los votos cambiaron; refresca'};
@@ -1387,7 +1708,8 @@ function registrarDefinitiva92_(ss,d,actor){
 function configUsuario92_(role,raw){
   let c={};try{c=JSON.parse(raw||'{}')||{};}catch(e){c={voto:false};}
   const obligatorio=['ORLANDO','ANDRES'].includes(role);
-  return {nombre:typeof c.nombre==='string'?c.nombre:'',voto:obligatorio||(['OSMEL','ANGELICA'].includes(role)&&c.voto!==false),definitiva:role==='CONSULTA'&&c.definitiva===true};
+  let alcance={};if(role.startsWith('AUDITOR_')&&Object.prototype.hasOwnProperty.call(c,'sedesEjecucion92')){try{alcance={sedesEjecucion92:validarAsignacionSedes92_(c.sedesEjecucion92)};}catch(e){alcance={sedesEjecucion92:[]};}}
+  return {...alcance,nombre:typeof c.nombre==='string'?c.nombre:'',voto:obligatorio||(['OSMEL','ANGELICA'].includes(role)&&c.voto!==false),definitiva:role==='CONSULTA'&&c.definitiva===true};
 }
 // Administración de solicitudes autenticadas; no se crean identidades manualmente.
 function usuariosListar92_(ss){
@@ -1409,9 +1731,10 @@ function usuariosActualizar92_(ss,d,actor){
     const nombre=d.nombre===undefined?prev.nombre:String(d.nombre).trim();
     if(nombre.length>120||/[\x00-\x1f]/.test(nombre)|| (d.role==='CONSULTA'&&!nombre))return {ok:false,error:'Nombre válido requerido para consulta'};
     if((d.nombre!==undefined||d.voto!==undefined||d.definitiva!==undefined||d.baseConfig!==undefined)&&d.baseConfig!==JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva}))return {ok:false,error:'Permisos cambiaron; actualiza el listado'};
-    const conf=configUsuario92_(d.role,JSON.stringify({nombre,voto:d.voto===undefined?(prev.role?prev.voto:true):d.voto===true,definitiva:d.definitiva===undefined?prev.definitiva:d.definitiva===true}));
+    let alcance={};if(d.role.startsWith('AUDITOR_')){if(d.sedesEjecucion92!==undefined){if(d.baseSedes92!==JSON.stringify(prev.sedesEjecucion92??null))return {ok:false,error:'Asignación cambió; actualiza el listado'};try{alcance={sedesEjecucion92:validarAsignacionSedes92_(d.sedesEjecucion92)};}catch(e){return {ok:false,error:e.message};}}else if(prev.sedesEjecucion92!==undefined)alcance={sedesEjecucion92:prev.sedesEjecucion92};}
+    const conf=configUsuario92_(d.role,JSON.stringify({...alcance,nombre,voto:d.voto===undefined?(prev.role?prev.voto:true):d.voto===true,definitiva:d.definitiva===undefined?prev.definitiva:d.definitiva===true}));
     let log=ss.getSheetByName('HISTORIAL_USUARIOS_AUTH');if(!log){log=ss.insertSheet('HISTORIAL_USUARIOS_AUTH');log.appendRow(['Fecha','Actor','Google_Sub','Rol anterior','Estado anterior','Rol nuevo','Estado nuevo','Configuracion anterior','Configuracion nueva']);}
-    log.appendRow([new Date(),actor,"'"+prev.sub,prev.role,prev.status,d.role,d.status,JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva}),JSON.stringify(conf)]);
+    log.appendRow([new Date(),actor,"'"+prev.sub,prev.role,prev.status,d.role,d.status,JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva,...(prev.sedesEjecucion92!==undefined?{sedesEjecucion92:prev.sedesEjecucion92}:{})}),JSON.stringify(conf)]);
     const registro=sh.getRange(i+2,5).getValue();
     sh.getRange(i+2,3,1,4).setValues([[d.role,d.status,registro,JSON.stringify(conf)]]);SpreadsheetApp.flush();
     return {ok:true};
@@ -1429,6 +1752,19 @@ function avisarSolicitud92_(user){
 
 // 09-C: mediciones de prueba. No modifica inventarios ni lee contenido de fotografías.
 function nivelSalud92_(p){return !Number.isFinite(p)?'NO_DISPONIBLE':p>=95?'CRITICO':p>=85?'ALTO':p>=70?'PREVENTIVO':'NORMAL';}
+// Medición acotada: nunca confundir una muestra con el total de la carpeta.
+function medirFotosCarpeta92_(){
+ const id=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');
+ if(id!=='17wfppk_zKqD6yPTAJfRAQzIwnBCwIjA-')throw Error('Carpeta no autorizada');
+ const folder=DriveApp.getFolderById(id);
+ if(folder.getName()!=='HTE_AUTH_FOTOS_PRUEBAS'||folder.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Carpeta no privada');
+ const it=folder.getFiles(), inicio=Date.now();let revisados=0,archivos=0,bytes=0;
+ while(revisados<500&&Date.now()-inicio<1500&&it.hasNext()){
+  const f=it.next();revisados++;
+  if(!f.isTrashed()&&f.getMimeType()==='image/jpeg'){archivos++;bytes+=f.getSize();}
+ }
+ return {archivos,bytes,revisados,completo:!it.hasNext()};
+}
 function saludMedir92_(ss){
   const medir=fn=>{try{return {disponible:true,...fn()};}catch(e){return {disponible:false};}};
   const capacidad=(usado,limite)=>{const porcentaje=limite>0?100*usado/limite:null;return {usado,limite,porcentaje,nivel:nivelSalud92_(porcentaje)};};
@@ -1436,7 +1772,8 @@ function saludMedir92_(ss){
   const correo=medir(()=>({restantes:MailApp.getRemainingDailyQuota()}));
   const drive=medir(()=>{const id=PropertiesService.getScriptProperties().getProperty('HTE_TEST_PHOTOS_FOLDER_ID');if(!id)throw Error('Sin carpeta');const folder=DriveApp.getFolderById(id);if(folder.getName()!=='HTE_AUTH_FOTOS_PRUEBAS'||folder.getSharingAccess()!==DriveApp.Access.PRIVATE)throw Error('Carpeta no válida');const total=DriveApp.getStorageLimit(),uso=DriveApp.getStorageUsed();return {...capacidad(uso,total),carpetaPrivada:true};});
   const registros=medir(()=>{const sh=ss.getSheetByName('CIERRES_SEGUROS_92'), arch=ss.getSheetByName('RESPALDOS_CIERRE_92'), vivo=ss.getSheetByName('Sesion_Pistoleo_Vivo');const estados=sh&&sh.getLastRow()>1?sh.getRange(2,4,sh.getLastRow()-1,1).getDisplayValues().flat():[];return {cierresConfirmados:estados.filter(x=>x==='CONFIRMADO').length,cierresSinConfirmar:estados.filter(x=>x!=='CONFIRMADO').length,partesRespaldo:arch?Math.max(0,arch.getLastRow()-1):0,filasSesiones:vivo?Math.max(0,vivo.getLastRow()-1):0};});
-  return {ok:true,fecha:new Date().toISOString(),hojas,correo,drive,registros};
+  const fotos=medir(medirFotosCarpeta92_);
+  return {ok:true,fecha:new Date().toISOString(),hojas,correo,drive,registros,fotos};
 }
 // Solo se invoca por administrador autenticado o por disparador instalado por el dueño.
 function saludAvisar92_(ss,m){
