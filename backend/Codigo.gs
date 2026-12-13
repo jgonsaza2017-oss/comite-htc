@@ -1166,6 +1166,48 @@ function verificarCarrilesCiclicos92_(m1,m2){
   }
   for(const ser of sobrantes)if(escaneados.has(ser)||teoricos.has(ser))throw Error('Serial sobrante coincide con el maestro o conteo');
 }
+// 309-C3B1: clasificación compartida, independiente de los aportes físicos.
+function marcaCompartida309_(mitades,codigo){
+  const norm=v=>String(v??'').trim().toUpperCase();
+  const items=mitades.filter(Boolean).flatMap(m=>m.items.filter(i=>norm(i.codigo)===norm(codigo)));
+  const marca=items.find(i=>i.conciliacion92)?.conciliacion92;
+  return {items,marca};
+}
+function cambiarMarcaRemota309_(mitades,p){
+  const norm=v=>String(v??'').trim().toUpperCase();
+  const {items,marca}=marcaCompartida309_(mitades,p.codigo);
+  if(!items.length||![1,-1].includes(p.delta))throw Error('Marca de conciliación inválida');
+  const teoricos=[...new Set(items.flatMap(i=>(i.serialesTeoricos||[]).map(norm)))];
+  const esc=new Set(items.flatMap(i=>(i.serialesEscaneados||[]).map(norm)));
+  const teorico=Number(items[0].cantTeorica),fisico=teoricos.length?esc.size:items.reduce((n,i)=>n+Number(i.cantFisica),0);
+  if(items.some(i=>Number(i.cantTeorica)!==teorico))throw Error('Maestro incompatible');
+  let nueva;
+  if(teoricos.length){
+    const serial=norm(p.serial);
+    if(!teoricos.includes(serial))throw Error('Serial fuera del teórico');
+    if(esc.has(serial))return false; // El hallazgo físico prevalece sobre una marca tardía.
+    const finales=new Set((marca?.serialesFinales||[]).map(norm).filter(x=>teoricos.includes(x)&&!esc.has(x)));
+    if(p.delta===1)finales.add(serial);else finales.delete(serial);
+    nueva={serialesFinales:[...finales].sort()};
+  }else{
+    if(p.serial||p.fisicoEsperado!==fisico||p.teoricoEsperado!==teorico)return false;
+    const anterior=marca?.fisico===fisico&&marca?.teorico===teorico?Number(marca.cantidadFinal||0):0;
+    const cantidadFinal=anterior+p.delta;
+    if(cantidadFinal<0||cantidadFinal>teorico-fisico)return false;
+    nueva={cantidadFinal,teorico,fisico};
+  }
+  for(const i of items)i.conciliacion92=JSON.parse(JSON.stringify(nueva));
+  return true;
+}
+function limpiarMarcaRemota309_(mitades,codigo,serial){
+  const {items}=marcaCompartida309_(mitades,codigo);
+  const norm=v=>String(v??'').trim().toUpperCase();
+  for(const i of items){
+    if(!i.conciliacion92)continue;
+    if(i.serialesTeoricos?.length)i.conciliacion92.serialesFinales=(i.conciliacion92.serialesFinales||[]).filter(x=>norm(x)!==norm(serial));
+    else delete i.conciliacion92;
+  }
+}
 function unificarDosMitades_(m1, m2) {
   const base = m1 || m2;
   if (!base) return null;
@@ -1223,10 +1265,11 @@ function unificarDosMitades_(m1, m2) {
   (m1?.items || []).forEach(incorporarItem);
   (m2?.items || []).forEach(incorporarItem);
 
-  if(ciclico92)for(const [n,m] of [m1,m2].entries())if(m)for(const i of m.items){
+  for(const [n,m] of [m1,m2].entries())if(m)for(const i of m.items){
     const it=mapaItems[i.codigo];it.fisicoPorAuditor=it.fisicoPorAuditor||{};it.fisicoPorAuditor['AUDITOR '+(n+1)]=Number(i.cantFisica);
   }
   Object.values(mapaItems).forEach(it=>{if(it.serialesTeoricos.length){it.cantTeorica=it.serialesTeoricos.length;it.cantFisica=it.serialesEscaneados.length;} });
+  for(const it of Object.values(mapaItems)){const {marca}=marcaCompartida309_([m1,m2],it.codigo);if(marca)it.conciliacion92=JSON.parse(JSON.stringify(marca));}
   return {
     sucursal: base.sucursal,
     ...(base.alcance92 ? {alcance92:alcanceSesion92_(base)} : {}),
@@ -1437,6 +1480,20 @@ function diagnosticoConteo92_(ss,d) {
     })};
   }finally{lock.releaseLock();}
 }
+// 309-C3A: prevent combined non-serialized counts from silently exceeding the base.
+function verificarCupoConjunto309_(mitades,item){
+  const codigo=String(item.codigo).trim().toUpperCase();
+  const teorico=Number(item.cantTeorica);
+  let total=0;
+  for(const m of mitades.filter(Boolean)){
+    const i=m.items.find(x=>String(x.codigo).trim().toUpperCase()===codigo);
+    if(!i)continue;
+    const f=Number(i.cantFisica);
+    if(Number(i.cantTeorica)!==teorico||!Number.isSafeInteger(f)||f<0)throw Error('Conteo o maestro incompatible entre auditores');
+    total+=f;
+  }
+  if(!Number.isSafeInteger(teorico)||teorico<0||total>=teorico)throw Error('Conteo conjunto completo; revisar posible sobrante');
+}
 function aplicarDisparoEnVivo_(ss,p) {
   if(!p.sucursal||!p.eventId)return {ok:false,error:'Falta sede o ID de evento; actualice a V92'};
   const lock=LockService.getScriptLock();lock.waitLock(10000);
@@ -1461,11 +1518,12 @@ function aplicarDisparoEnVivo_(ss,p) {
       if(teoricos.length&&!teoricos.includes(serial))err('Serial fuera del teorico');
       validarConteoSerial92_(it);
       const duplicado=serial&&m.some(z=>z?.items.some(i=>(i.serialesEscaneados||[]).some(v=>String(v).toUpperCase()===serial)));
-      if(!duplicado){if(it.cantFisica>=it.cantTeorica)err('Conteo completo');it.cantFisica++;if(serial)it.serialesEscaneados.push(serial);}
+      if(!duplicado){verificarCupoConjunto309_(m,it);if(it.cantFisica>=it.cantTeorica)err('Conteo completo');it.cantFisica++;if(serial)it.serialesEscaneados.push(serial);limpiarMarcaRemota309_(m,it.codigo,serial);}
       if(Number(it.dias)>=diasSesion92_(obj))it.fotoRequerida=true;
        if(p.estado)it.estado=p.estado;if(p.observacion)it.observacion=p.observacion;foto(it);
     } else if(p.tipo==='DESHACER_ITEM'){
-      if(!it)err('PLU no existe');validarConteoSerial92_(it);if((it.serialesTeoricos||[]).length&&!serial)err('Serial obligatorio');if(serial){const idx=it.serialesEscaneados.indexOf(serial);if(idx<0)err('Serial no pertenece al carril');it.serialesEscaneados.splice(idx,1);}else if(it.cantFisica<=0)err('No hay unidad para deshacer');it.cantFisica=Math.max(0,it.cantFisica-1);
+      if(!it)err('PLU no existe');validarConteoSerial92_(it);if((it.serialesTeoricos||[]).length&&!serial)err('Serial obligatorio');if(serial){const idx=it.serialesEscaneados.indexOf(serial);if(idx<0)err('Serial no pertenece al carril');it.serialesEscaneados.splice(idx,1);}else if(it.cantFisica<=0)err('No hay unidad para deshacer');it.cantFisica=Math.max(0,it.cantFisica-1);limpiarMarcaRemota309_(m,it.codigo,serial);
+    } else if(p.tipo==='MARCA_FALTANTE309'){cambiarMarcaRemota309_(m,p);
     } else if(p.tipo==='FOTO_ITEM'){if(!it)err('PLU no existe');foto(it);}
     else if(p.tipo==='SOBRANTE'){
       const ex=obj.sobrantes.find(i=>i.codigo===p.codigo&&String(i.serial||'')===String(p.serial||''));

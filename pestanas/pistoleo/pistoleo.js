@@ -915,6 +915,7 @@ function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
   item.fisicoPorAuditor[auditorActual] = Number(item.fisicoPorAuditor[auditorActual] || 0) + 1;
   if (serialDisparado && !item.serialesEscaneados.includes(serialDisparado)) item.serialesEscaneados.push(serialDisparado);
   recalcularFisicoItem(item);
+  limpiarMarcaConteo309_(item,serialDisparado);
 
   const esBaja = String(item.estado || '').trim().toUpperCase() === 'BAJA';
   const tieneFoto = Boolean((item.foto1 && item.foto1 !== 'OK') || (item.foto2 && item.foto2 !== 'OK'));
@@ -978,6 +979,7 @@ function marcarItemComoBaja(codigo, serialSeleccionado = '', obsMotivo = '') {
   item.fotoSolicitadaPLU = true;
   marcarPluFotoPedida(codNorm);
   recalcularFisicoItem(item);
+  limpiarMarcaConteo309_(item,serNorm);
   guardarEstadoDeshacerLocal();
   guardarSesionPistoleoLocal();
   actualizarKPIsPistoleo();
@@ -1043,6 +1045,7 @@ function deshacerPistoleoCodigo(codigo, serialOpcional = '') {
   guardarEstadoDeshacerLocal();
 
   item.cantFisica = Math.max(0, Number(item.cantFisica || 0) - 1);
+  limpiarMarcaConteo309_(item,serialQuitado);
   if (item.cantFisica === 0) { item.fotoSolicitadaPLU = false; item.serialesBaja = []; quitarMarcaPluFotoPedida(codNorm); }
 
   guardarSesionPistoleoLocal();
@@ -1064,6 +1067,7 @@ function quitarSerialEspecifico(codigoPlu, serialQuitar) {
   serialesDeshechosLocal.add(`${codNorm}|${serNorm}`);
   guardarEstadoDeshacerLocal();
   item.cantFisica = Math.max(0, Number(item.cantFisica || 0) - 1);
+  limpiarMarcaConteo309_(item,serNorm);
   if (item.cantFisica === 0) { item.fotoSolicitadaPLU = false; quitarMarcaPluFotoPedida(codNorm); }
   guardarSesionPistoleoLocal();
   actualizarKPIsPistoleo();
@@ -1257,15 +1261,68 @@ function actualizarKPIsPistoleo() {
   mostrarSublistaPistoleo(sublistaPistoleoVista);
 }
 
+// 309-C2: decisión local; no modifica existencias ni genera movimientos de conteo.
+function cambiarMarcaFaltante309_(item, serial, delta) {
+  const api=HTC.ReporteAuditoria, a=api.clasificarFaltantes(item);
+  if (!a.cantidad || ![1,-1].includes(delta)) return false;
+  const norm=normalizarClavePistoleo;
+  const teo=[...new Set((item.serialesTeoricos||[]).map(norm).filter(Boolean))];
+  if(teo.length){
+    const esc=new Set((item.serialesEscaneados||[]).map(norm));
+    const bajas=new Set((item.serialesBaja||[]).map(norm));
+    const pendientes=teo.filter(x=>!esc.has(x));
+    const sn=norm(serial);
+    if(pendientes.length!==a.cantidad||!pendientes.includes(sn)||bajas.has(sn))return false;
+    const finales=new Set(pendientes.filter(x=>a.estadoSerial(x)==='FALTANTE_FINAL'&&!bajas.has(x)));
+    if(delta===1){if(finales.has(sn))return false;finales.add(sn);}
+    else {if(!finales.delete(sn))return false;}
+    item.conciliacion92={serialesFinales:[...finales]};
+  }else{
+    if(serial)return false;
+    const cantidadFinal=a.finales+delta;
+    if(cantidadFinal<0||cantidadFinal>a.cantidad)return false;
+    item.conciliacion92={cantidadFinal,teorico:Number(item.cantTeorica),fisico:Number(item.cantFisica)};
+  }
+  return true;
+}
+function limpiarMarcaConteo309_(item, serial){
+  if(!item.conciliacion92)return;
+  if(item.serialesTeoricos?.length){
+    const sn=normalizarClavePistoleo(serial);
+    item.conciliacion92.serialesFinales=(item.conciliacion92.serialesFinales||[]).filter(x=>normalizarClavePistoleo(x)!==sn);
+  }else delete item.conciliacion92;
+}
+async function gestionarFaltante309_(codigo,serial,delta){
+  if(!sesionPistoleo||reinicioEnCurso92)return;
+  const item=sesionPistoleo.items.find(x=>normalizarClavePistoleo(x.codigo)===normalizarClavePistoleo(codigo));
+  if(!item||!cumpleFiltroModoPistoleo(item))return;
+  if(!cambiarMarcaFaltante309_(item,serial,delta))return;
+  const origen=sesionPistoleo;
+  const guardado=await guardarSesionPistoleoLocal();
+  if(sesionPistoleo!==origen||!origen.items.includes(item))return;
+  actualizarKPIsPistoleo();
+  const panel=document.getElementById('detalle-faltante-seriales-'+normalizarClavePistoleo(codigo));
+  if(panel){panel.innerHTML=renderizarChipsSerialesPLU(item);panel.classList.remove('d-none');}
+  const q=document.getElementById('inputBuscarPistoleado')?.value;
+  if(q)buscarProductoPistoleado(q);
+  if(!guardado)alert('Clasificación sin respaldo local confirmado. No cierre la auditoría.');
+}
+function botonMarca309_(item,serial,delta,label){
+  const enc=x=>encodeURIComponent(String(x)).replace(/'/g,'%27');
+  return `<button type="button" class="btn btn-sm ${delta===1?'btn-outline-danger':'btn-outline-warning'} py-0 px-2" data-plu="${enc(item.codigo)}" data-serial="${enc(serial)}" onclick="event.stopPropagation();gestionarFaltante309_(decodeURIComponent(this.dataset.plu),decodeURIComponent(this.dataset.serial),${delta})">${label}</button>`;
+}
 function renderizarChipsSerialesPLU(item) {
   const escSet = new Set((item.serialesEscaneados || []).map(normalizarClavePistoleo));
   const bajaSet = new Set((item.serialesBaja || []).map(normalizarClavePistoleo));
   const teo = item.serialesTeoricos || [];
+  const conciliacion=HTC.ReporteAuditoria.clasificarFaltantes(item);
 
   if (!teo.length) {
     return `<div class="d-flex justify-content-between align-items-center">
-      <span class="text-muted" style="font-size:0.74rem;">Producto sin serial individual.</span>
+      <span class="text-muted" style="font-size:0.74rem;">Producto sin serial individual. <strong style="color:#c2410c">Por conciliar: ${conciliacion.cantidad-conciliacion.finales}</strong> · <strong style="color:#dc2626">Final: ${conciliacion.finales}</strong></span>
       <div class="d-flex gap-1">
+        ${conciliacion.cantidad>conciliacion.finales?botonMarca309_(item,'',1,'Confirmar faltante +1'):''}
+        ${conciliacion.finales?botonMarca309_(item,'',-1,'Reabrir 1'):''}
         <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" style="font-size:0.72rem;" onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '')">🎯 +1</button>
         <button type="button" class="btn text-white btn-sm py-0 px-2 fw-bold" style="font-size:0.72rem;background:#FF7F50;" onclick="marcarItemComoBaja('${item.codigo}', '')">🛑 Baja</button>
       </div>
@@ -1276,13 +1333,15 @@ function renderizarChipsSerialesPLU(item) {
     <div style="display:flex;flex-wrap:wrap;gap:6px;">${teo.map(s => {
       const sn = normalizarClavePistoleo(s);
       const esOk = escSet.has(sn), esBaja = bajaSet.has(sn);
-      const bg = esBaja ? '#fff4ef' : (esOk ? '#ecfdf5' : '#fef2f2');
-      const bd = esBaja ? '#FF7F50' : (esOk ? '#34d399' : '#f87171');
-      const cl = esBaja ? '#c2410c' : (esOk ? '#047857' : '#dc2626');
-      const txt = esBaja ? `${s} • 🛑 BAJA` : (esOk ? `${s} • ✓ OK` : `${s} • Falta`);
+      const final=conciliacion.estadoSerial(sn)==='FALTANTE_FINAL';
+      const bg = esBaja ? '#fff4ef' : (esOk ? '#ecfdf5' : final?'#fef2f2':'#fff7ed');
+      const bd = esBaja ? '#FF7F50' : (esOk ? '#34d399' : final?'#f87171':'#fb923c');
+      const cl = esBaja ? '#c2410c' : (esOk ? '#047857' : final?'#dc2626':'#c2410c');
+      const txt = esBaja ? `${s} • 🛑 BAJA` : (esOk ? `${s} • ✓ OK` : `${s} • ${final?'Faltante final':'Por conciliar'}`);
       const clk = esBaja ? `onclick="quitarItemDeBaja('${item.codigo}', '${sn}')"` : (esOk ? `onclick="quitarSerialEspecifico('${item.codigo}', '${sn}')"` : `onclick="pistolearUnidadDesdeFaltante('${item.codigo}', '${sn}')"`);
       return `<div class="d-inline-flex align-items-center gap-1">
         <button type="button" ${clk} style="padding:4px 8px;border-radius:8px;border:1.5px solid ${bd};background:${bg};color:${cl};font-family:monospace;font-size:11px;font-weight:700;">${txt}</button>
+        ${!esOk&&!esBaja?botonMarca309_(item,sn,final?-1:1,final?'Reabrir':'Confirmar faltante'):''}
         ${!esBaja ? `<button type="button" onclick="marcarItemComoBaja('${item.codigo}', '${sn}')" title="Enviar serial ${sn} a Baja" style="padding:3px 6px;border-radius:6px;border:1px solid #FF7F50;background:#fff4ef;color:#c2410c;font-size:10px;font-weight:700;">🛑</button>` : ''}
       </div>`;
     }).join('')}</div>`;
