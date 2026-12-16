@@ -12,3 +12,11 @@ function fixture(){let panel,handler,created=0;const tipo={value:'TOTAL',addEven
  const c=vm.createContext({document:{getElementById:id=>id==='alcanceAjustes92'?destino:id==='tipoInventario92'&&panel?tipo:null,createElement:()=>{created++;return {querySelector:id=>id==='#tipoInventario92'?tipo:ciclo};}}});vm.runInContext(fn,c);return {c,tipo,ciclo,panel:()=>panel,created:()=>created,change:()=>handler()};}
 test('selector se monta una sola vez en ajustes y conserva total como opcion inicial',()=>{const f=fixture();f.c.montarSelectorAlcance92_();f.c.montarSelectorAlcance92_();assert.equal(f.created(),1);assert.match(f.panel().innerHTML,/<option value="TOTAL">/);assert.match(f.panel().innerHTML,/id="plusCiclico92"/);assert.equal(f.ciclo.hidden,true);});
 test('cambiar a ciclico muestra PLU y volver a total los oculta',()=>{const f=fixture();f.c.montarSelectorAlcance92_();f.tipo.value='CICLICO';f.change();assert.equal(f.ciclo.hidden,false);f.tipo.value='TOTAL';f.change();assert.equal(f.ciclo.hidden,true);});
+
+test('un unico boton de ajustes visible desde la carga, con o sin inventario activo',()=>{
+ const carga=html.split('<!-- BLOQUE 2')[0];
+ assert.equal((html.match(/data-bs-target="#offcanvasAjustesPistoleo"/g)||[]).length,1);
+ assert.match(carga,/data-bs-toggle="offcanvas" data-bs-target="#offcanvasAjustesPistoleo"/);
+ assert.equal((html.match(/id="offcanvasAjustesPistoleo"/g)||[]).length,1);
+ assert.match(html,/id="btnModoSoloObs"/);
+});
