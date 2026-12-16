@@ -1,0 +1,17 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const code=fs.readFileSync('js/roles-inicio.js','utf8');
+function fixture({role='AUDITOR_1',admin=true,backupAuditor,closed=false,region=false,allowed=true,accept=true}={}){
+ const sede=region?'ARMENIA 2':'UNISUR 2';const cuenta={sub:'123',role,admin}; const alerts=[],changes=[],confirms=[];let reads=0;
+ const backup={sucursal:sede,items:[{codigo:'001',cantFisica:1}],...(backupAuditor?{auditor:backupAuditor}:{})};
+ const HTC={GoogleAuth:{approved:()=>true,usuario:()=>({...cuenta}),canUse:r=>r===role||(admin&&['AUDITOR_1','AUDITOR_2'].includes(r))},Storage:{listarSesionesLocales:async strict=>{assert.equal(strict,true);reads++;return [{sucursal:sede,sesion:backup,cierreConfirmado92:closed?'huella':undefined}];}},Local:{setItem(){}}};
+ const c=vm.createContext({window:{HTC},HTC,document:{getElementById:()=>null,querySelectorAll:()=>[]},sessionStorage:{setItem(){}},API_URL:'fake',apiFetch:async()=>({ok:true,json:async()=>({ok:true,zonas:[{zona:region?'REGIONAL':'BOGOTA',operativa:allowed,sedes:[sede]}]})}),alert:s=>alerts.push(s),confirm:s=>(confirms.push(s),accept),identificarUsuario:async()=>{},cambiarTiendaActivaPistoleo:async s=>{changes.push(s);}});
+ vm.runInContext(code,c);return {a:HTC.Auth,sede,alerts,changes,confirms,reads:()=>reads};
+}
+test('Continuar abre respaldo consolidado sin auditor con Johan preseleccionado',async()=>{const f=fixture();await f.a.seleccionarAuditorBase('AUDITOR_1','JOHAN');await f.a.retomarConteoLocal(f.sede);assert.equal(f.a.getUsuarioActual().carril,'AUDITOR_1');assert.deepEqual(f.changes,[f.sede]);assert.deepEqual(f.alerts,[]);assert.equal(f.reads(),2);});
+test('Continuar sin preselección confirma el carril de la cuenta base',async()=>{const f=fixture();await f.a.retomarConteoLocal(f.sede);assert.match(f.confirms[0],/AUDITOR 1/);assert.deepEqual(f.changes,[f.sede]);});
+test('no transfiere respaldo del carril base al espacio de apoyo 2',async()=>{const f=fixture({backupAuditor:'AUDITOR 2'});await f.a.seleccionarAuditorBase('AUDITOR_2','OSCAR');await f.a.retomarConteoLocal(f.sede);assert.match(f.alerts[0],/carril base/);assert.equal(f.a.getUsuarioActual(),null);assert.equal(f.reads(),0);});
+test('una cuenta Auditor 2 usa su propio carril incluso sin metadato auditor',async()=>{const f=fixture({role:'AUDITOR_2',admin:false});await f.a.retomarConteoLocal(f.sede);assert.equal(f.a.getUsuarioActual().carril,'AUDITOR_2');assert.deepEqual(f.changes,[f.sede]);});
+test('una auditoría cerrada no se recupera por el acceso rápido',async()=>{const f=fixture({closed:true});await f.a.retomarConteoLocal(f.sede);assert.equal(f.a.getUsuarioActual(),null);assert.deepEqual(f.changes,[]);});
+test('una sede regional no operativa se rechaza antes de leer el respaldo',async()=>{const f=fixture({region:true,allowed:false});await f.a.retomarConteoLocal(f.sede);assert.equal(f.reads(),0);assert.deepEqual(f.changes,[]);});
+test('una sede regional autorizada abre su zona y usa el cambio seguro',async()=>{const f=fixture({region:true});await f.a.retomarConteoLocal(f.sede);assert.equal(f.a.getUsuarioActual().tipo,'REGIONAL');assert.equal(f.a.getUsuarioActual().tiendaRegional,f.sede);assert.deepEqual(f.changes,[f.sede]);});
+test('cancelar la confirmación conserva el estado sin entrar',async()=>{const f=fixture({accept:false});await f.a.retomarConteoLocal(f.sede);assert.equal(f.a.getUsuarioActual(),null);assert.deepEqual(f.changes,[]);});

@@ -208,25 +208,44 @@ HTC.Auth = (() => {
   }
 
   async function retomarConteoLocal(sucursal) {
-    try { await consultarCatalogo92(); } catch(e) { return alert('No se pudieron verificar tus permisos.'); }
-    if(!sedesAutorizadas92().includes(sucursal))return alert('Sede no autorizada');
-    if(sesionUsuario&&!sedesPerfilEjecucion92().includes(sucursal))return alert('Selecciona primero la zona del respaldo.');
-    const sesion = await HTC.Storage.recuperarSesion(sucursal);
-    if (!sesion) return alert('No hay respaldo disponible');
-    if (!sesionUsuario) {
-      const aud = String(sesion.auditor || '').replace(/_/g,' ').toUpperCase();
-      if (!['AUDITOR 1','AUDITOR 2'].includes(aud)) return alert('Selecciona tu perfil antes de recuperar.');
-      if (!HTC.GoogleAuth.canUse(aud.replace(' ','_'))) return alert('Respaldo de otro carril');
-      if (!confirm('Recuperar como '+aud+'?')) return;
-      const regional=TIENDAS_REGIONALES.includes(sucursal);
-      await iniciarPerfil(regional?'REGIONAL':'AUDITOR_BOGOTA', aud.replace(' ','_'), aud==='AUDITOR 1'?'JOHAN':'OSCAR',regional?sucursal:'');
-    }
-    if (!HTC.GoogleAuth.canUse(HTC.Auth.getUsuarioActual()?.carril)||!sedesPerfilEjecucion92().includes(sucursal)) return;
-    if (sesion && typeof sesionPistoleo !== 'undefined') {
-      sesionPistoleo = sesion;
-      if(typeof restaurarMarcasSesion92_==='function')restaurarMarcasSesion92_();
-      if (typeof restaurarUIPistoleo === 'function') restaurarUIPistoleo();
-    }
+    if(retomarConteoLocal.enCurso315D)return;
+    retomarConteoLocal.enCurso315D=true;
+    try {
+      const cuenta=HTC.GoogleAuth.usuario();
+      const vigente=()=>HTC.GoogleAuth.approved() && HTC.GoogleAuth.usuario()?.sub===cuenta?.sub && HTC.GoogleAuth.usuario()?.role===cuenta?.role;
+      if(!cuenta?.sub||!vigente()||!['AUDITOR_1','AUDITOR_2'].includes(cuenta.role))return alert('Perfil no autorizado');
+      sucursal=String(sucursal||'').trim().toUpperCase();
+      try { await consultarCatalogo92(); } catch(e) { return alert('No se pudieron verificar tus permisos.'); }
+      if(!vigente()||!sedesAutorizadas92().includes(sucursal))return alert('Sede no autorizada');
+      const perfilInicial=sesionUsuario;
+      const carril=perfilInicial?.carril||cuenta.role;
+      // En el inicio IndexedDB pertenece a la cuenta base; el apoyo 2 del
+      // administrador tiene otro espacio y nunca debe recibir esta copia.
+      if(!perfilInicial && auditorPreseleccionado && auditorPreseleccionado.carril!==carril)
+        return alert('Este listado pertenece a tu carril base. Ingresa al carril seleccionado y recupera desde Ejecución.');
+      if(!HTC.GoogleAuth.canUse(carril))return alert('Perfil no autorizado');
+      if(perfilInicial&&!sedesPerfilEjecucion92().includes(sucursal))return alert('Selecciona primero la zona del respaldo.');
+      const buscar=async()=> (await HTC.Storage.listarSesionesLocales(true)).find(r=>r.sucursal===sucursal&&!r.cierreConfirmado92&&String(r.sesion?.sucursal||'').trim().toUpperCase()===sucursal&&r.sesion?.items?.length);
+      const respaldo=await buscar();
+      if(!vigente()||sesionUsuario!==perfilInicial)return;
+      if(!respaldo)return alert('No hay respaldo activo disponible');
+      if(!perfilInicial){
+        // Una sesión consolidada de la nube puede no incluir sesion.auditor.
+        // El carril se obtiene de la cuenta/espacio autorizado, no de ese dato.
+        if(!confirm('Recuperar '+sucursal+' como '+carril.replace('_',' ')+'?'))return;
+        const regional=TIENDAS_REGIONALES.includes(sucursal);
+        await iniciarPerfil(regional?'REGIONAL':'AUDITOR_BOGOTA',carril,carril==='AUDITOR_1'?'JOHAN':'OSCAR',regional?sucursal:'');
+      }
+      if(!vigente()||sesionUsuario?.carril!==carril||!HTC.GoogleAuth.canUse(carril)||!sedesPerfilEjecucion92().includes(sucursal))return;
+      const perfilActual=sesionUsuario;
+      if(!await buscar())return alert('El respaldo ya no está activo.');
+      if(!vigente()||sesionUsuario!==perfilActual)return;
+      if(typeof cambiarTiendaActivaPistoleo!=='function')return alert('No se pudo abrir Ejecución.');
+      // Reutiliza la transición que respalda la sede anterior y restaura
+      // las marcas locales. No sobreescribe una sesión activa con una copia vieja.
+      await cambiarTiendaActivaPistoleo(sucursal);
+    } catch(e) { alert('No se pudo recuperar el respaldo: '+e.message); }
+    finally { retomarConteoLocal.enCurso315D=false; }
   }
 
   function getUsuarioActual() {
