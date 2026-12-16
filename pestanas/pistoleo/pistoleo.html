@@ -1,10 +1,13 @@
 <!-- BLOQUE 1: Carga de Excel LIKE, perfil de auditor y guía desplegable -->
 <div class="card p-3 mb-3 shadow-sm border-0 rounded-4">
-  <div class="d-flex justify-content-between align-items-center mb-2">
+  <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
     <span class="fw-bold text-dark" style="font-size:0.88rem;">📦 Carga y Unión de Inventario (LIKE)</span>
+    <div class="d-flex flex-wrap gap-1 align-items-center">
     <button class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold rounded-pill" type="button" data-bs-toggle="collapse" data-bs-target="#guiaRapidaCargaPistoleo" style="font-size:0.74rem;">
       ℹ️ Ver pasos de carga
     </button>
+      <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2 fw-bold rounded-pill" data-bs-toggle="offcanvas" data-bs-target="#offcanvasAjustesPistoleo" style="font-size:0.74rem;">☰ Ajustes</button>
+    </div>
   </div>
 
   <div class="collapse mb-2" id="guiaRapidaCargaPistoleo">
@@ -239,6 +242,7 @@
     <button type="button" class="btn-close btn-sm" data-bs-dismiss="offcanvas"></button>
   </div>
   <div class="offcanvas-body p-2 d-flex flex-column gap-2">
+    <div id="alcanceAjustes92"></div>
     <div class="p-2 border rounded-3 bg-light" id="cajaControlDias">
       <div class="fw-bold small text-dark mb-1">⏳ Corte de Obsolescencia y Fotos</div>
       <div class="input-group input-group-sm mb-2">

@@ -299,7 +299,7 @@ async function cargarDatos() {
     if (['AUDITOR_BOGOTA','REGIONAL'].includes(perfil?.tipo)) {
       if (typeof poblarTodasLasTiendasPistoleo === 'function') poblarTodasLasTiendasPistoleo();
       if (window.HTC?.Auth?.aplicarFiltroTiendasPorRol) HTC.Auth.aplicarFiltroTiendasPorRol();
-      if (typeof fusionarProgresoEnVivo === 'function' && data.sesionVivo) fusionarProgresoEnVivo(data.sesionVivo);
+      if (typeof fusionarProgresoEnVivo === 'function' && data.sesionVivo && !unirseASesionVivo.enCurso315) fusionarProgresoEnVivo(data.sesionVivo);
     }
     if (typeof renderComite === 'function') renderComite();
     if (typeof actualizarNotificaciones92 === 'function') actualizarNotificaciones92(true);

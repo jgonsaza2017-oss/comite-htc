@@ -465,13 +465,13 @@ async function inicializarModuloPistoleo() {
   HTC.Storage.actualizarIndicadorRed();
   if (!window.intervaloSyncPistoleo) {
     window.intervaloSyncPistoleo = setInterval(async () => {
-      if (vistaActual === 'pistoleo' && sesionPistoleo && !syncVivoEnCurso && !document.hidden) {
+      if (vistaActual === 'pistoleo' && sesionPistoleo && !syncVivoEnCurso && !unirseASesionVivo.enCurso315 && !document.hidden) {
         syncVivoEnCurso = true;
         const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         try {
           const sesionConsultada=sesionPistoleo;
           const d = await (await apiFetch(API_URL + "?sucursal=" + encodeURIComponent(sesionConsultada.sucursal))).json();
-          if(sesionPistoleo!==sesionConsultada || vistaActual!=='pistoleo')return;
+          if(sesionPistoleo!==sesionConsultada || vistaActual!=='pistoleo' || unirseASesionVivo.enCurso315)return;
           if (!d.ok) throw Error(d.error || "Consulta rechazada");
           if (d.sesionVivo && normSuc(d.sesionVivo.sucursal) === normSuc(sesionPistoleo.sucursal)) fusionarProgresoEnVivo(d.sesionVivo);
           const bdg = document.getElementById('badgeSyncVivoPistoleo');
@@ -510,11 +510,11 @@ function prepararVistaCiclica92_(items, texto) {
   return {codigos:seleccion,referencias:elegidos.length,unidades:elegidos.reduce((n,i)=>n+Number(i.cantTeorica||0),0)};
 }
 function montarSelectorAlcance92_(){
-  const archivo=document.getElementById('inputExcelLike');
-  if(!archivo||document.getElementById('tipoInventario92'))return;
-  const panel=document.createElement('div');panel.className='border rounded p-2 mt-2';
+  const destino=document.getElementById('alcanceAjustes92');
+  if(!destino||document.getElementById('tipoInventario92'))return;
+  const panel=document.createElement('div');panel.className='border rounded-3 p-2 bg-light';
   panel.innerHTML='<label for="tipoInventario92" class="form-label small fw-bold">Alcance de nueva auditoría</label><select id="tipoInventario92" class="form-select form-select-sm"><option value="TOTAL">Inventario total (flujo actual)</option><option value="CICLICO">Inventario cíclico</option></select><div id="panelCiclico92" hidden><label for="plusCiclico92" class="form-label small mt-2">PLU separados por espacios, comas o líneas</label><textarea id="plusCiclico92" class="form-control form-control-sm" rows="3"></textarea><small class="text-muted">Se abrirá una auditoría limitada a los PLU seleccionados.</small></div>';
-  archivo.insertAdjacentElement('afterend',panel);
+  destino.appendChild(panel);
   const tipo=panel.querySelector('#tipoInventario92');
   tipo.addEventListener('change',()=>{panel.querySelector('#panelCiclico92').hidden=tipo.value!=='CICLICO';});
 }
@@ -648,6 +648,8 @@ async function unirseASesionVivo() {
   const msg = document.getElementById('msgCargaLike');
   const sucSel = normSuc(document.getElementById('txtTiendaPistoleo')?.value || sesionPistoleo?.sucursal || '');
   if(!HTC.Auth.sedesPerfilEjecucion92().includes(sucSel))return alert('Sede no autorizada');
+  if(unirseASesionVivo.enCurso315)return;
+  unirseASesionVivo.enCurso315=true;
   msg.innerText = '📡 Conectando y cruzando avances desde Google Sheets...';
   try {
     if (!sucSel) { msg.innerText = "Selecciona una sede antes de consultar."; return; }
@@ -674,6 +676,7 @@ async function unirseASesionVivo() {
     msg.innerText = `✅ Conectado y cruzado en ${sesionPistoleo.sucursal} (${sesionPistoleo.items.length} refs).`;
     enfocarPistola();
   } catch (e) { HTC.Storage.fail(e); msg.innerText = '⚠️ No se confirmó la recuperación: '+e.message; }
+  finally { unirseASesionVivo.enCurso315=false; }
 }
 
 function enviarDisparoEnVivo(payload) {
@@ -696,7 +699,9 @@ function fusionarProgresoEnVivo(remoto) {
   const antes = firma(sesionPistoleo);
   const idAntes=sesionPistoleo.auditoriaId92;
   const diasAntes=MIN_DIAS_COMITE;
-  sesionPistoleo = consolidarSesionesInventarioTotal(sesionPistoleo, remoto, true);
+  const consolidada315 = consolidarSesionesInventarioTotal(sesionPistoleo, remoto, true);
+  // Una consulta idéntica no invalida operaciones que conservan la referencia activa.
+  if(JSON.stringify(consolidada315)!==JSON.stringify(sesionPistoleo))sesionPistoleo=consolidada315;
   aplicarCriterioSesion92_(remoto.minDias);
   if (antes !== firma(sesionPistoleo)||diasAntes!==MIN_DIAS_COMITE||idAntes!==sesionPistoleo.auditoriaId92) {
     guardarSesionPistoleoLocal();
