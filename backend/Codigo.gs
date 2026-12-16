@@ -4,7 +4,9 @@
  */
 const HTE_OAUTH_CLIENT_ID = '162399622305-s6bhse7rpaosg45bto00278v58o4n5rh.apps.googleusercontent.com';
 const HTE_ADMIN_EMAIL = 'johanrcminvent@gmail.com';
-const HTE_ROLES = ['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA'];
+const HTE_ROLES = ['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA','ADMINISTRADOR_TIENDA','VENDEDOR'];
+function esOperario312_(role){return ['ADMINISTRADOR_TIENDA','VENDEDOR'].includes(role);}
+function perfilMultiple312_(role){return role==='CONSULTA'||esOperario312_(role);}
 const HTE_BOG = ['SANTA LIBRADA','YOMASA','DIANA TURBAY','UNISUR 1','UNISUR 2','ALTAVISTA','CENTRO PORVENIR','SUBA RINCÓN','LUCERO','CC ATALAYAS','ATALAYAS 2','CENTRO MAYOR','CC PLAZA DE LAS AMÉRICAS','CC TINTAL','RESTREPO 2','RESTREPO 3','JUAN REY','LTE LA VICTORIA','BOSA JARDÍN','EL ENSUEÑO','LTE BOSA HOLANDA'];
 // Catálogo nacional: la habilitación operativa regional se realiza por separado.
 const HTE_REG92 = ['SANTO DOMINGO','ARMENIA 2','ZIPAQUIRA','SIMIJACA','UBATE','LA GRAN VIA','RIOHACHA','BELLO','BUGA','ANAPOIMA','CIRCASIA','GIRARDOT','TOCAIMA','LA MESA 2'];
@@ -48,7 +50,7 @@ function hteUser_(ss,identity,create) {
     if(!sh)return null;
     const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,6).getDisplayValues():[];
     const row=rows.find(r=>r[0]===identity.sub);
-    if(row){const unique=rows.filter(r=>r[0]===identity.sub).length===1 && (row[2]==='CONSULTA'||rows.filter(r=>r[2]===row[2]&&r[3]==='APROBADO').length===1);return {sub:identity.sub,email:identity.email,role:row[2],status:row[3]==='APROBADO'&&!unique?'BLOQUEADO':row[3],...configUsuario92_(row[2],row[5])};}
+    if(row){const unique=rows.filter(r=>r[0]===identity.sub).length===1 && (perfilMultiple312_(row[2])||rows.filter(r=>r[2]===row[2]&&r[3]==='APROBADO').length===1);return {sub:identity.sub,email:identity.email,role:row[2],status:row[3]==='APROBADO'&&!unique?'BLOQUEADO':row[3],...configUsuario92_(row[2],row[5])};}
     if(!create)return null;
     const bootstrap=identity.email===HTE_ADMIN_EMAIL && !rows.some(r=>r[2]==='AUDITOR_1' || r[1]===HTE_ADMIN_EMAIL);
     const user={sub:identity.sub,email:identity.email,role:bootstrap?'AUDITOR_1':'',status:bootstrap?'APROBADO':'PENDIENTE'};
@@ -64,6 +66,7 @@ function hteUser_(ss,identity,create) {
 function accionCarrilAuth_(d){return String(d.sesion?.auditor || d.registro?.carril || d.auditor || '').toUpperCase().replace(/_/g,' ').replace(/^JOHAN$/,'AUDITOR 1').replace(/^OSCAR$/,'AUDITOR 2');}
 function hteAuthorized_(ss,u,d) {
   if(!u || u.status!=='APROBADO' || !HTE_ROLES.includes(u.role))throw Error('Acceso pendiente o denegado');
+  if(esOperario312_(u.role)){autorizarOperario312_(u,d);return;}
   const aud=u.role.startsWith('AUDITOR_');
   const admin=u.role==='AUDITOR_1' && u.email===HTE_ADMIN_EMAIL;
   const rawLane=accionCarrilAuth_(d);
@@ -112,6 +115,8 @@ function doPost(e) {
     if(d.accion==='auth_info'||d.accion==='auth_renew')return responderJSON_({ok:true,version:92,user:u?{...u,admin:u.status==='APROBADO'&&u.role==='AUDITOR_1'&&u.email===HTE_ADMIN_EMAIL}:null});
     if(!u || u.status!=='APROBADO')return responderJSON_({ok:false,version:92,code:u?.status==='BLOQUEADO'?'AUTH_BLOCKED':'AUTH_PENDING',error:u?.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Acceso pendiente de autorizacion.'});
     hteAuthorized_(ss,u,d);
+    if(d.accion==='operario_leer312')return responderJSON_(leerOperario312_(ss,u));
+    if(d.accion==='operario_pistolear312'){try{return responderJSON_(pistolearOperario312_(ss,u,d));}catch(e){return responderJSON_(e.code==='LECTURA_RECHAZADA_312'?{ok:false,code:e.code,error:e.message}:{ok:false,error:'Lectura no confirmada. Verifica el serial, el cupo y la vigencia de la auditoría con el auditor.'});}}
     if(d.accion==='catalogo_ejecucion92')return responderJSON_(catalogoEjecucion92_(u));
     if(d.accion==='salud_leer92')return responderJSON_(saludMedir92_(ss));
     if(d.accion==='salud_alertar92'){const m=saludMedir92_(ss);try{return responderJSON_({...m,aviso:saludAvisar92_(ss,m)});}catch(e){return responderJSON_({...m,aviso:{enviado:false,motivo:'ERROR_ENVIO'}});}}
@@ -1517,7 +1522,7 @@ function verificarCupoConjunto309_(mitades,item){
   }
   if(!Number.isSafeInteger(teorico)||teorico<0||total>=teorico)throw Error('Conteo conjunto completo; revisar posible sobrante');
 }
-function aplicarDisparoEnVivo_(ss,p) {
+function aplicarDisparoEnVivo_(ss,p,operario312) {
   if(!p.sucursal||!p.eventId)return {ok:false,error:'Falta sede o ID de evento; actualice a V92'};
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
@@ -1525,6 +1530,11 @@ function aplicarDisparoEnVivo_(ss,p) {
     if(!fila||(!m[0]&&!m[1]))throw Error('No hay sesión de esta sede');
     verificarIdentidadEvento92_(m,p.auditoriaId92);
     exigirSesionSinCierre311_(ss,suc,m);
+    if(operario312){
+      if(!m[lane])throw Error('El auditor debe habilitar primero el carril asignado');
+      if((m[lane].eventos92||[]).includes(p.eventId))return {ok:true,duplicado:true};
+      p={...p,...resolverLecturaOperario312_(m,p.lectura312)};
+    }
     m.filter(Boolean).forEach(s=>{verificarMovimientoCiclico92_(s,p);exigirInventarioOperativo92_(s);});
     if(p.tipo==='CRUCE'){
       verificarMismoPLUCruce92_(p.codigo||p.codigoFaltante,p.cruceInfo?.pluSobrante||p.cruceInfo?.codigoSobrante);
@@ -1567,7 +1577,7 @@ function aplicarDisparoEnVivo_(ss,p) {
     }else err('Tipo de evento no reconocido');
     verificarCarrilesCiclicos92_(...m);
     obj.eventos92.push(p.eventId);escribirSesion92_(sh,fila,suc,...m);
-    return {ok:true,sesion:unificarDosMitades_(...m)};
+    return operario312?{ok:true}:{ok:true,sesion:unificarDosMitades_(...m)};
   }finally{lock.releaseLock();}
 }
 function autorizarDrivePruebas() {
@@ -1800,6 +1810,7 @@ function configUsuario92_(role,raw){
   let c={};try{c=JSON.parse(raw||'{}')||{};}catch(e){c={voto:false};}
   const obligatorio=['ORLANDO','ANDRES'].includes(role);
   let alcance={};if(role.startsWith('AUDITOR_')&&Object.prototype.hasOwnProperty.call(c,'sedesEjecucion92')){try{alcance={sedesEjecucion92:validarAsignacionSedes92_(c.sedesEjecucion92)};}catch(e){alcance={sedesEjecucion92:[]};}}
+  if(esOperario312_(role)){try{alcance={asignacionOperario312:validarAsignacionOperario312_(c.asignacionOperario312)};}catch(e){alcance={asignacionOperario312:null};}}
   return {...alcance,nombre:typeof c.nombre==='string'?c.nombre:'',voto:obligatorio||(['OSMEL','ANGELICA'].includes(role)&&c.voto!==false),definitiva:role==='CONSULTA'&&c.definitiva===true};
 }
 // Administración de solicitudes autenticadas; no se crean identidades manualmente.
@@ -1818,14 +1829,21 @@ function usuariosActualizar92_(ss,d,actor){
     if(prev.role!==d.baseRole||prev.status!==d.baseStatus)return {ok:false,error:'La cuenta cambió; actualiza el listado'};
     if(!d.role&&(prev.role||prev.status!=='PENDIENTE'))return {ok:false,error:'Rechazo sin perfil solo para solicitudes nuevas'};
     if(prev.role&&prev.role!==d.role)return {ok:false,error:'No se puede reasignar un perfil vinculado al historial'};
-    if(d.role&&d.role!=='CONSULTA'&&rows.some(r=>r.sub!==d.sub&&r.role===d.role))return {ok:false,error:'Perfil ya vinculado a otra identidad'};
+    if(d.role&&!perfilMultiple312_(d.role)&&rows.some(r=>r.sub!==d.sub&&r.role===d.role))return {ok:false,error:'Perfil ya vinculado a otra identidad'};
     const nombre=d.nombre===undefined?prev.nombre:String(d.nombre).trim();
     if(nombre.length>120||/[\x00-\x1f]/.test(nombre)|| (d.role==='CONSULTA'&&!nombre))return {ok:false,error:'Nombre válido requerido para consulta'};
     if((d.nombre!==undefined||d.voto!==undefined||d.definitiva!==undefined||d.baseConfig!==undefined)&&d.baseConfig!==JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva}))return {ok:false,error:'Permisos cambiaron; actualiza el listado'};
     let alcance={};if(d.role.startsWith('AUDITOR_')){if(d.sedesEjecucion92!==undefined){if(d.baseSedes92!==JSON.stringify(prev.sedesEjecucion92??null))return {ok:false,error:'Asignación cambió; actualiza el listado'};try{alcance={sedesEjecucion92:validarAsignacionSedes92_(d.sedesEjecucion92)};}catch(e){return {ok:false,error:e.message};}}else if(prev.sedesEjecucion92!==undefined)alcance={sedesEjecucion92:prev.sedesEjecucion92};}
+    if(esOperario312_(d.role)){
+      if(d.asignacionOperario312!==undefined){
+        if(d.baseOperario312!==JSON.stringify(prev.asignacionOperario312??null))return {ok:false,error:'Asignación cambió; actualiza el listado'};
+        try{alcance={asignacionOperario312:validarAsignacionOperario312_(d.asignacionOperario312)};}catch(e){return {ok:false,error:e.message};}
+      }else alcance={asignacionOperario312:prev.asignacionOperario312??null};
+      if(d.status==='APROBADO'&&!alcance.asignacionOperario312)return {ok:false,error:'Asigna una sucursal y un carril'};
+    }
     const conf=configUsuario92_(d.role,JSON.stringify({...alcance,nombre,voto:d.voto===undefined?(prev.role?prev.voto:true):d.voto===true,definitiva:d.definitiva===undefined?prev.definitiva:d.definitiva===true}));
     let log=ss.getSheetByName('HISTORIAL_USUARIOS_AUTH');if(!log){log=ss.insertSheet('HISTORIAL_USUARIOS_AUTH');log.appendRow(['Fecha','Actor','Google_Sub','Rol anterior','Estado anterior','Rol nuevo','Estado nuevo','Configuracion anterior','Configuracion nueva']);}
-    log.appendRow([new Date(),actor,"'"+prev.sub,prev.role,prev.status,d.role,d.status,JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva,...(prev.sedesEjecucion92!==undefined?{sedesEjecucion92:prev.sedesEjecucion92}:{})}),JSON.stringify(conf)]);
+    log.appendRow([new Date(),actor,"'"+prev.sub,prev.role,prev.status,d.role,d.status,JSON.stringify({nombre:prev.nombre,voto:prev.voto,definitiva:prev.definitiva,...(prev.sedesEjecucion92!==undefined?{sedesEjecucion92:prev.sedesEjecucion92}:{}),...(esOperario312_(prev.role)?{asignacionOperario312:prev.asignacionOperario312}: {})}),JSON.stringify(conf)]);
     const registro=sh.getRange(i+2,5).getValue();
     sh.getRange(i+2,3,1,4).setValues([[d.role,d.status,registro,JSON.stringify(conf)]]);SpreadsheetApp.flush();
     return {ok:true};
@@ -1879,3 +1897,58 @@ function saludAvisar92_(ss,m){
   }finally{lock.releaseLock();}
 }
 function saludMonitoreoProgramado92(){const ss=hteTestSS_();return saludAvisar92_(ss,saludMedir92_(ss));}
+
+// 312: apoyo de tienda con cuenta individual y una sola sede/carril explícito.
+// Nunca se entrega la sesión completa ni se permite enviar eventos administrativos.
+function validarAsignacionOperario312_(a){
+  if(!a||![...HTE_BOG,...HTE_REG92].includes(a.sucursal)||!['AUDITOR 1','AUDITOR 2'].includes(a.carril))throw Error('Asignación operativa inválida');
+  return {sucursal:a.sucursal,carril:a.carril};
+}
+function autorizarOperario312_(u,d){
+  if(!u||u.status!=='APROBADO'||!esOperario312_(u.role)||!/^\d{1,40}$/.test(String(u.sub||'')))throw Error('Acción no autorizada');
+  const a=validarAsignacionOperario312_(u.asignacionOperario312);
+  if(!sedeOperativaNacional92_(a.sucursal)||d.sucursal!==a.sucursal)throw Error('Sede no autorizada');
+  if(d.accion==='operario_leer312')return a;
+  if(d.accion!=='operario_pistolear312')throw Error('Acción no autorizada para apoyo de tienda');
+  if(!/^[A-Za-z0-9_-]{1,100}$/.test(String(d.auditoriaId92||''))||! /^[a-zA-Z0-9_-]{10,80}$/.test(String(d.eventId||''))||typeof d.lectura!=='string'||! /^[A-Za-z0-9_.() /-]{1,120}$/.test(d.lectura))throw Error('Lectura inválida');
+  return a;
+}
+function claveOperario312_(v){return String(v??'').trim().replace(/\.0+$/,'').replace(/\s+/g,'').toUpperCase();}
+function rechazarLecturaOperario312_(mensaje){const e=Error(mensaje);e.code='LECTURA_RECHAZADA_312';throw e;}
+function resolverLecturaOperario312_(m,lectura){
+  const sesion=unificarDosMitades_(...m),clave=claveOperario312_(lectura),corta=claveOperario312_(String(lectura).split('(')[0]);
+  if(!clave)rechazarLecturaOperario312_('Lectura vacía');
+  if(sesion.items.some(i=>(i.serialesEscaneados||[]).some(s=>claveOperario312_(s)===clave)))rechazarLecturaOperario312_('Serial ya registrado');
+  const porSerial=sesion.items.filter(i=>(i.serialesTeoricos||[]).some(s=>claveOperario312_(s)===clave));
+  const porCodigo=sesion.items.filter(i=>[clave,corta].includes(claveOperario312_(i.codigo)));
+  if(porSerial.length>1||(!porSerial.length&&porCodigo.length>1))rechazarLecturaOperario312_('Lectura ambigua; informar al auditor');
+  const i=porSerial[0]||porCodigo[0];
+  if(!i)rechazarLecturaOperario312_('Referencia no reconocida; informar al auditor para registrar sobrante');
+  if(i.serialesTeoricos.length&&!porSerial.length)rechazarLecturaOperario312_('Se requiere el serial individual');
+  if(i.cantFisica>=i.cantTeorica)rechazarLecturaOperario312_('Conteo completo; informar al auditor para revisar sobrante');
+  const serial=porSerial.length?String(i.serialesTeoricos.find(s=>claveOperario312_(s)===clave)).trim().toUpperCase():'';
+  return {tipo:'ITEM_OK',codigo:i.codigo,serial};
+}
+function vistaOperario312_(sesion){
+  if(!sesion)return null;
+  return {sucursal:sesion.sucursal,auditoriaId92:sesion.auditoriaId92,items:sesion.items.map(i=>({codigo:i.codigo,descripcion:i.descripcion,cantTeorica:i.cantTeorica,cantFisica:i.cantFisica,serialesPendientes:(i.serialesTeoricos||[]).filter(s=>!(i.serialesEscaneados||[]).includes(s))}))};
+}
+function leerOperario312_(ss,u){
+  const a=autorizarOperario312_(u,{accion:'operario_leer312',sucursal:u.asignacionOperario312?.sucursal});
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');
+    if(!sh)return {ok:true,sesion:null};
+    const m=leerSesion92_(sh,filaSesion92_(sh,a.sucursal,false));
+    if(!m.some(Boolean))return {ok:true,sesion:null};
+    exigirSesionSinCierre311_(ss,a.sucursal,m);
+    if(!m[carril92_(a.carril)]||!identidadSesion92_(m))return {ok:true,sesion:null};
+    return {ok:true,sesion:vistaOperario312_(unificarDosMitades_(...m))};
+  }finally{lock.releaseLock();}
+}
+function pistolearOperario312_(ss,u,d){
+  const a=autorizarOperario312_(u,d);
+  // No se usa ningún tipo, delta, estado, precio, carril o PLU enviado por el cliente.
+  // El identificador conserva al actor real, incluso cuando apoya el carril de un auditor.
+  return aplicarDisparoEnVivo_(ss,{sucursal:a.sucursal,auditor:a.carril,auditoriaId92:d.auditoriaId92,eventId:'OP312-'+u.sub+'-'+d.eventId,lectura312:d.lectura},true);
+}

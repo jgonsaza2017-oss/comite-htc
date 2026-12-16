@@ -72,6 +72,22 @@
     <button id="btnSalirGoogleAuth" class="btn btn-sm btn-outline-secondary mt-2 d-none" onclick="HTC.GoogleAuth.cerrarSesion()">Cambiar cuenta / salir</button>
 
 </div>
+      <section id="operario312" class="d-none border rounded-4 p-3 mb-3" aria-label="Pistoleo de apoyo">
+        <h5>Pistoleo y verificación de faltantes</h5>
+        <p id="op312Asignacion" class="small fw-bold"></p>
+        <p class="small text-muted">Solo la auditoría abierta por el auditor de tu tienda. No puedes conciliar ni cerrar. Requiere conexión.</p>
+        <button type="button" id="op312Actualizar" class="btn btn-outline-primary btn-sm mb-2">Recuperar / Actualizar inventario</button>
+        <form id="op312Form" class="d-none">
+          <label for="op312Lectura" class="form-label">Pistolear PLU o serial</label>
+          <div class="input-group"><input id="op312Lectura" type="text" maxlength="120" autocomplete="off" class="form-control" required><button id="op312Registrar" class="btn btn-primary">Registrar</button></div>
+        </form>
+        <button type="button" id="op312Reintentar" class="btn btn-outline-warning btn-sm mt-2 d-none">Reintentar lectura pendiente</button>
+        <button type="button" id="op312Descartar" class="btn btn-outline-secondary btn-sm mt-2 d-none">Retirar lectura pendiente verificada</button>
+        <p id="op312Estado" role="status" class="small mt-2"></p>
+        <h6>Faltantes físicos</h6>
+        <input id="op312Filtro" class="form-control form-control-sm mb-2" placeholder="Buscar PLU, producto o serial">
+        <div id="op312Faltantes" class="small" style="max-height:340px;overflow:auto"></div>
+      </section>
       <div class="accordion accordion-flush d-none flex-column gap-3" id="accordionAccesoPrincipal">
 
         <!-- MENÚ DESPLEGABLE 1: EJECUCIÓN DE AUDITORÍAS – 35 SEDES -->
@@ -289,8 +305,9 @@
   <h6 class="mt-4">Historial de cargas</h6><pre id="historialPrecios" style="white-space:pre-wrap;font-size:12px"></pre>
 </dialog>
 <script src="js/maestro-precios.js?v=92p3"></script>
-<script src="js/auth-google.js?v=92foto10aopt"></script>
-<script src="js/usuarios-auth.js?v=92p9b"></script>
+<script src="js/operario312.js?v=92p312"></script>
+<script src="js/auth-google.js?v=92p312"></script>
+<script src="js/usuarios-auth.js?v=92p312"></script>
 <script src="js/salud92.js?v=92p9c"></script>
 <script src="js/storage-blindado.js?v=92p9c"></script>
 <script src="js/roles-inicio.js?v=92p8"></script>

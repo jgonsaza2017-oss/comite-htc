@@ -10,18 +10,20 @@ HTC.GoogleAuth=(()=>{
   function rawRequest(body,credential){return fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify({...body,idToken:credential}),credentials:"omit",redirect:"follow",cache:"no-store",referrerPolicy:"no-referrer"});}
   const el=id=>document.getElementById(id);
   const status=t=>{if(el('estadoGoogleAuth'))el('estadoGoogleAuth').textContent=t;};
-  const approved=()=>!!(user?.status==='APROBADO'&&['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA'].includes(user.role));
+  const esOperario312=()=>['ADMINISTRADOR_TIENDA','VENDEDOR'].includes(user?.role);
+  const approved=()=>!!(user?.status==='APROBADO'&&['AUDITOR_1','AUDITOR_2','OSMEL','ANGELICA','ORLANDO','ANDRES','CONSULTA','ADMINISTRADOR_TIENDA','VENDEDOR'].includes(user.role));
   function canUse(role){return approved()&&(user.role===role||(user.admin===true&&['AUDITOR_1','AUDITOR_2','SUPER_ADMIN'].includes(role)));}
   function mostrar(){
-    el('accordionAccesoPrincipal')?.classList.toggle('d-none',!approved());
-    el('accordionAccesoPrincipal')?.classList.toggle('d-flex',approved());
+    el('accordionAccesoPrincipal')?.classList.toggle('d-none',!approved()||esOperario312());
+    el('accordionAccesoPrincipal')?.classList.toggle('d-flex',approved()&&!esOperario312());
     el('btnSalirGoogleAuth')?.classList.toggle('d-none',!user);
-    el('alertaRecuperacionLocal')?.classList.toggle('d-none',!approved());
+    el('alertaRecuperacionLocal')?.classList.toggle('d-none',!approved()||esOperario312());
+    HTC.Operario312?.mostrar(approved()&&esOperario312()?user:null);
     el('btnUsuariosAuth')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     el('btnMaestroPrecios')?.classList.toggle('d-none',!approved()||user?.admin!==true);
     HTC.Usuarios?.refrescar();
     HTC.Salud?.visibilidad();
-    if(!approved())return;
+    if(!approved()||esOperario312())return;
     const aud=user.role.startsWith('AUDITOR_'), admin=user.admin===true;
     const consulta=el('btnConsultaComite');if(consulta){consulta.classList.toggle('d-none',user.role!=='CONSULTA');consulta.disabled=user.role!=='CONSULTA';}
     const sections=el('accordionAccesoPrincipal')?.querySelectorAll(':scope > .accordion-item');
@@ -76,7 +78,7 @@ HTC.GoogleAuth=(()=>{
         if(data.user.role!==previous.role||data.user.admin!==previous.admin){renewalNotice('El perfil cambió. Guarda tu trabajo y vuelve a iniciar sesión.');return;}
         token=r.credential;expires=expiry(token);user=data.user;clearRenewal();mostrar();
         status(user.email+' · '+(user.admin?'AUDITOR_1 · Superadministrador':user.role));
-        if(window.HTC?.Storage)HTC.Storage.procesarCola();
+        if(!esOperario312()&&window.HTC?.Storage)HTC.Storage.procesarCola();
       }catch(e){renewalNotice('No se pudo renovar. Tu sesión local se conserva; vuelve a intentar.');}
       finally{renewing=false;}
       return;
@@ -88,7 +90,7 @@ HTC.GoogleAuth=(()=>{
       user=data.user;
       status(user.email+' · '+(approved()?(user.admin?'AUDITOR_1 · Superadministrador':user.role):user.status==='BLOQUEADO'?'Acceso bloqueado por el administrador.':'Solicitud pendiente: informa al administrador.'));
       mostrar();
-      if(approved()){
+      if(approved()&&!esOperario312()){
         if(typeof cargarDatos==='function')await cargarDatos();
         if(user.role.startsWith('AUDITOR_'))await HTC.Auth.verificarRespaldosRecuperables();
       }

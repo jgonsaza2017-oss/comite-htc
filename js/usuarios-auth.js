@@ -1,7 +1,7 @@
 /* Administrar solicitudes Google existentes, exclusivamente en AUTH. */
 window.HTC=window.HTC||{};
 HTC.Usuarios=(()=>{
- const roles=[['AUDITOR_2','Oscar · Auditor 2'],['ORLANDO','Orlando · Comité'],['ANDRES','Andrés · Comité'],['OSMEL','Gerencia · participación opcional'],['ANGELICA','Angélica · participación opcional'],['CONSULTA','Participante adicional · comité y consulta económica']];
+ const roles=[['AUDITOR_2','Oscar · Auditor 2'],['ORLANDO','Orlando · Comité'],['ANDRES','Andrés · Comité'],['OSMEL','Gerencia · participación opcional'],['ANGELICA','Angélica · participación opcional'],['CONSULTA','Participante adicional · comité y consulta económica'],['ADMINISTRADOR_TIENDA','Administrador de tienda · solo pistoleo'],['VENDEDOR','Vendedor · solo pistoleo']];
  const call=async body=>{const d=await (await HTC.GoogleAuth.request(body)).json();if(!d.ok)throw Error(d.error||'Operación rechazada');return d;};
  let ocupado=false;
  async function refrescar(){
@@ -23,9 +23,18 @@ HTC.Usuarios=(()=>{
    const campo=(texto)=>{const label=node('label','','d-block small mb-2');const check=node('input');check.type='checkbox';check.className='form-check-input me-2';label.append(check,document.createTextNode(texto));return {label,check};};
    const voto=campo('Permitir voto opcional (solo Gerencia o Angélica)'),def=campo('Permitir registrar decisión definitiva (consulta autorizada)');
    voto.check.checked=u.role?u.voto===true:true;def.check.checked=u.definitiva===true;
-   const actualizar=()=>{voto.label.hidden=!['OSMEL','ANGELICA'].includes(select.value);def.label.hidden=select.value!=='CONSULTA';nombre.required=select.value==='CONSULTA';};select.onchange=actualizar;actualizar();
-   const guardar=async (estado,rechazo=false)=>{if(!select.value&&!rechazo)return alert('Selecciona un perfil');if(!rechazo&&select.value==='CONSULTA'&&!nombre.value.trim())return alert('Escribe el nombre completo');if(!confirm('¿Confirmar cambio de acceso para '+u.email+'?'))return;accion.disabled=true;if(config)config.disabled=true;try{await call({accion:'usuarios_actualizar',sub:u.sub,role:rechazo?'':select.value,status:estado,baseRole:u.role,baseStatus:u.status,nombre:nombre.value.trim(),voto:voto.check.checked,definitiva:def.check.checked,baseConfig:JSON.stringify({nombre:u.nombre||'',voto:u.voto===true,definitiva:u.definitiva===true})});await cargar();await refrescar();}catch(e){status.textContent=e.message;accion.disabled=false;if(config)config.disabled=false;}};
-   const accion=node('button',u.status==='APROBADO'?'Bloquear acceso':'Autorizar acceso','btn btn-outline-primary btn-sm me-2');accion.onclick=()=>guardar(u.status==='APROBADO'?'BLOQUEADO':'APROBADO');const config=u.status==='APROBADO'?node('button','Guardar permisos','btn btn-outline-secondary btn-sm'):null;if(config)config.onclick=()=>guardar('APROBADO');box.append(select,nombre,voto.label,def.label,accion);if(config)box.append(config);if(u.status==='PENDIENTE'&&!u.role){const rechazar=node('button','Rechazar solicitud','btn btn-outline-danger btn-sm');rechazar.onclick=()=>guardar('BLOQUEADO',true);box.append(rechazar);}
+   const esOperario=()=>['ADMINISTRADOR_TIENDA','VENDEDOR'].includes(select.value);
+   const asignacion=node('div','','border rounded p-2 mb-2');
+   asignacion.append(node('label','Sucursal asignada','form-label small'));
+   const sede=node('select','','form-select mb-2');const sinSede=node('option','Seleccionar sucursal');sinSede.value='';sede.append(sinSede);
+   for(const s of [...HTC.Auth.TIENDAS_BOGOTA,...HTC.Auth.TIENDAS_REGIONALES]){const o=node('option',s);o.value=s;sede.append(o);}
+   sede.value=u.asignacionOperario312?.sucursal||'';
+   asignacion.append(sede,node('label','Carril del auditor al que apoya','form-label small'));
+   const carril=node('select','','form-select');for(const [v,t] of [['','Seleccionar carril'],['AUDITOR 1','Auditor 1'],['AUDITOR 2','Auditor 2']]){const o=node('option',t);o.value=v;carril.append(o);}
+   carril.value=u.asignacionOperario312?.carril||'';asignacion.append(carril);
+   const actualizar=()=>{voto.label.hidden=!['OSMEL','ANGELICA'].includes(select.value);def.label.hidden=select.value!=='CONSULTA';nombre.required=select.value==='CONSULTA';asignacion.hidden=!esOperario();};select.onchange=actualizar;actualizar();
+   const guardar=async (estado,rechazo=false)=>{if(!select.value&&!rechazo)return alert('Selecciona un perfil');if(!rechazo&&select.value==='CONSULTA'&&!nombre.value.trim())return alert('Escribe el nombre completo');if(!rechazo&&estado==='APROBADO'&&esOperario()&&(!sede.value||!carril.value))return alert('Asigna sucursal y carril');if(!confirm('¿Confirmar cambio de acceso para '+u.email+'?'))return;accion.disabled=true;if(config)config.disabled=true;try{await call({accion:'usuarios_actualizar',sub:u.sub,role:rechazo?'':select.value,status:estado,baseRole:u.role,baseStatus:u.status,nombre:nombre.value.trim(),voto:voto.check.checked,definitiva:def.check.checked,baseConfig:JSON.stringify({nombre:u.nombre||'',voto:u.voto===true,definitiva:u.definitiva===true}),...(!rechazo&&esOperario()&&sede.value&&carril.value?{asignacionOperario312:{sucursal:sede.value,carril:carril.value},baseOperario312:JSON.stringify(u.asignacionOperario312??null)}:{})});await cargar();await refrescar();}catch(e){status.textContent=e.message;accion.disabled=false;if(config)config.disabled=false;}};
+   const accion=node('button',u.status==='APROBADO'?'Bloquear acceso':'Autorizar acceso','btn btn-outline-primary btn-sm me-2');accion.onclick=()=>guardar(u.status==='APROBADO'?'BLOQUEADO':'APROBADO');const config=u.status==='APROBADO'?node('button','Guardar permisos','btn btn-outline-secondary btn-sm'):null;if(config)config.onclick=()=>guardar('APROBADO');box.append(select,nombre,asignacion,voto.label,def.label,accion);if(config)box.append(config);if(u.status==='PENDIENTE'&&!u.role){const rechazar=node('button','Rechazar solicitud','btn btn-outline-danger btn-sm');rechazar.onclick=()=>guardar('BLOQUEADO',true);box.append(rechazar);}
   }}catch(e){status.textContent=e.message;}}
   await cargar();
  }
