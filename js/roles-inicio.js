@@ -184,6 +184,24 @@ HTC.Auth = (() => {
     });
   }
 
+  function estadoRespaldo315G_(r){
+    const s=r?.sesion;
+    const rojo='#b91c1c', ambar='#92400e', verde='#166534', gris='#475569';
+    if(r?.cierreConfirmado92)return {texto:'Cerrado',color:gris};
+    if(!Array.isArray(s?.items)||!s.items.length||typeof HTC.ReporteAuditoria?.clasificarFaltantes!=='function')return {texto:'Estado por verificar',color:gris};
+    let pendientes=0, finales=0, diferencias=false;
+    for(const i of s.items){
+      const t=Number(i.cantTeorica), f=Number(i.cantFisica);
+      if(i.cantTeorica==null||i.cantFisica==null||!Number.isSafeInteger(t)||!Number.isSafeInteger(f)||t<0||f<0)return {texto:'Estado por verificar',color:gris};
+      const c=HTC.ReporteAuditoria.clasificarFaltantes(i);
+      pendientes+=c.cantidad-c.finales;finales+=c.finales;
+      diferencias ||= f>t||Boolean(i.serialesBaja?.length)||String(i.estado||'').toUpperCase()==='BAJA';
+    }
+    if(pendientes)return {texto:`${pendientes} und. por conciliar`,color:rojo};
+    if(finales||diferencias||s.sobrantes?.length)return {texto:'Con novedades · por cerrar',color:ambar};
+    return {texto:'Sin faltantes · por cerrar',color:verde};
+  }
+
   async function verificarRespaldosRecuperables() {
     const contenedor = document.getElementById('alertaRecuperacionLocal');
     if (!contenedor || !window.HTC?.Storage || !HTC.GoogleAuth.approved() || !HTC.GoogleAuth.usuario().role.startsWith("AUDITOR_")) return;
@@ -194,17 +212,28 @@ HTC.Auth = (() => {
       contenedor.innerHTML = '';
       return;
     }
-    contenedor.innerHTML = '<div class="fw-bold small mb-2">Inventarios guardados</div>' + activas.map(s => `
-      <div class="alert alert-info d-flex justify-content-between align-items-center py-2 px-3 mb-2 shadow-sm rounded-4">
-        <div class="small">
-          <strong>♻️ ${s.sucursal}</strong><br>
-          <span class="badge bg-dark ms-1">${s.totalItems} refs</span>
-        </div>
-        <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="HTC.Auth.retomarConteoLocal('${s.sucursal}')">
-          Continuar
-        </button>
-      </div>
-    `).join('');
+    // El estado se calcula sobre la copia local; no acredita cierre ni sincronización.
+    const crear=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
+    const abierto=contenedor.querySelector('details')?.open===true;
+    const grupo=crear('details','','rounded-3 mb-2');grupo.open=abierto;
+    const titulo=crear('summary','','p-2 rounded-3 fw-bold small');
+    titulo.style.cssText='cursor:pointer;background:#fff;color:#312e81;';
+    titulo.append(crear('span','Inventarios guardados · '),crear('span',`${activas.length} por cerrar`,'badge bg-danger'));
+    grupo.append(titulo,crear('p','Estado según respaldo local. Verifica en nube al continuar.','small mt-2 mb-1 text-white'));
+    const lista=crear('div','','mt-2');grupo.append(lista);
+    for(const s of activas){
+      const estado=estadoRespaldo315G_(s);
+      const tarjeta=crear('div','','bg-white text-dark rounded-3 p-2 mb-2 shadow-sm');
+      tarjeta.style.borderLeft='4px solid '+estado.color;
+      const cab=crear('div','','d-flex justify-content-between align-items-center gap-2');
+      const datos=crear('div','','small');datos.style.overflowWrap='anywhere';
+      datos.append(crear('strong',String(s.sucursal)),crear('div',`${s.sesion.items.length} refs`,'text-muted'));
+      const boton=crear('button','Continuar','btn btn-sm btn-primary fw-semibold');boton.type='button';boton.onclick=()=>retomarConteoLocal(String(s.sucursal));
+      cab.append(datos,boton);
+      const marca=crear('div',estado.texto,'small fw-semibold mt-1');marca.style.color=estado.color;
+      tarjeta.append(cab,marca);lista.append(tarjeta);
+    }
+    contenedor.replaceChildren(grupo);
   }
 
   async function retomarConteoLocal(sucursal) {
@@ -267,6 +296,7 @@ HTC.Auth = (() => {
     cerrarSesionPerfil,
     aplicarFiltroTiendasPorRol,
     verificarRespaldosRecuperables,
+    estadoRespaldo315G:estadoRespaldo315G_,
     retomarConteoLocal,
     getUsuarioActual
   };
