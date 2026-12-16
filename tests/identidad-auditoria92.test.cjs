@@ -8,7 +8,7 @@ function fixture(){
  let contador=0;
  const ctx=vm.createContext({Utilities:{getUuid:()=>`uuid-servidor-${++contador}`},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
  vm.runInContext(backend,ctx);
- vm.runInContext(`var ss={}, m=[null,null], writes=0;
+ vm.runInContext(`var ss={getSheetByName:()=>null}, m=[null,null], writes=0;
  obtenerHojaSesionVivo_=()=>({});filaSesion92_=()=>2;
  leerSesion92_=()=>JSON.parse(JSON.stringify(m));
  escribirSesion92_=(sh,f,s,a,b)=>{m=[a,b];writes++;};

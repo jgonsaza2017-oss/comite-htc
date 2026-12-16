@@ -179,6 +179,7 @@ function ejecutarOperacionAuth_(e) {
     } else if (accion === 'subir_foto_directa') {
       const lock = LockService.getScriptLock(); lock.waitLock(10000);
       try {
+        verificarEventoSede92_(ss,data);
         const sesion = obtenerSesionPistoleoVivo_(ss, data.sucursal);
         if(sesion&&String(sesion.auditoriaId92||'')!==String(data.auditoriaId92||''))throw Error('AUDITORIA_NO_VIGENTE');
         const item = sesion?.items.find(i => String(i.codigo) === String(data.codigo) && Number(i.cantFisica) > 0);
@@ -734,7 +735,7 @@ function firmaConteoCierre92_(s) {
   const norm=x=>String(x??'').trim().toUpperCase();
   const seriales=a=>(a||[]).map(norm).sort();
   const orden=a=>a.map(x=>JSON.stringify(x)).sort();
-  return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
+  return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados),seriales(i.conciliacion92?.serialesFinales),Number(i.conciliacion92?.cantidadFinal||0)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
 }
 function huellaCierre92_(raw) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,raw,Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');
@@ -776,6 +777,19 @@ function validarFotosCierre92_(ss,data,sucursal,vivo) {
 function identidadRegistroCierre92_(r){
   const meta=JSON.parse(String(r[6]||'{}'));
   return String(meta.auditoriaId92||'');
+}
+// 311: a recorded closure freezes the active identity even if release failed.
+// An incomplete closure freezes only its own site; a new identity after a confirmed closure is allowed.
+function exigirSesionSinCierre311_(ss,sucursal,mitades){
+  const sh=ss.getSheetByName('CIERRES_SEGUROS_92');
+  if(!sh||sh.getLastRow()<2)return;
+  const activa=mitades.some(Boolean),id=identidadSesion92_(mitades);
+  const rows=sh.getRange(2,1,sh.getLastRow()-1,7).getValues();
+  for(const r of rows){
+    if(String(r[0]).trim().toUpperCase()!==sucursal)continue;
+    if(r[3]!=='CONFIRMADO')throw Error('CIERRE_PENDIENTE_311: cierre incompleto; revisión requerida');
+    if(activa&&identidadRegistroCierre92_(r)===id)throw Error('AUDITORIA_CERRADA_311: no se permiten modificaciones');
+  }
 }
 function buscarCierreAuditoria92_(rows,sucursal,id){
   const sede=rows.filter(r=>String(r[0]).trim().toUpperCase()===sucursal);
@@ -847,7 +861,7 @@ function prepararCierreSeguro92_(ss,data,sucursal,auditor) {
     return {previo:registro};
   }
   const vivo=obtenerSesionPistoleoVivo_(ss,sucursal);
-  if(!vivo||!vivo.mitadesCargadas?.includes(auditor)||firmaConteoCierre92_(vivo)!==firmaConteoCierre92_(snap))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
+  if(!vivo||!vivo.mitadesCargadas?.includes(auditor)||firmaConteoCierre92_(vivo)!==firmaConteoCierre92_(snap))throw Error('Conteo o conciliación local y remota no coinciden; conciliar antes del cierre');
   if(String(vivo.auditoriaId92||'')!==String(snap.auditoriaId92||''))throw Error('AUDITORIA_NO_VIGENTE');
   verificarAlcances92_([vivo,snap]);
   validarFotosCierre92_(ss,data,sucursal,vivo);
@@ -1325,6 +1339,7 @@ function verificarEventoSede92_(ss,d){
   const fila=sh?filaSesion92_(sh,String(d.sucursal||'').trim().toUpperCase(),false):0;
   const sesiones=leerSesion92_(sh,fila);
   verificarIdentidadEvento92_(sesiones,d.auditoriaId92);
+  exigirSesionSinCierre311_(ss,String(d.sucursal||'').trim().toUpperCase(),sesiones);
   return sesiones;
 }
 function idNuevaAuditoria92_(m,eventId){
@@ -1344,6 +1359,7 @@ function prepararApertura92_(ss,d){
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try{
     const sh=obtenerHojaSesionVivo_(ss),suc=String(d.sucursal).trim().toUpperCase(),fila=filaSesion92_(sh,suc,false),m=leerSesion92_(sh,fila);
+    exigirSesionSinCierre311_(ss,suc,m);
     return {ok:true,sucursal:suc,baseApertura92:baseApertura92_(sh,fila,m),auditoriaId92:identidadSesion92_(m),activa:m.some(Boolean)};
   }finally{lock.releaseLock();}
 }
@@ -1357,6 +1373,7 @@ function guardarSesionPistoleoVivo_(ss,sesion,eventId,baseApertura) {
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try {
     const sh=obtenerHojaSesionVivo_(ss), suc=String(sesion.sucursal).trim().toUpperCase(), fila=filaSesion92_(sh,suc,true), lane=carril92_(sesion.auditor), m=leerSesion92_(sh,fila);
+    exigirSesionSinCierre311_(ss,suc,m);
     exigirInventarioOperativo92_(sesion);
     verificarAlcances92_([...m,sesion]);
     if(alcanceSesion92_(sesion).tipo==='CICLICO'&&baseApertura===undefined)throw Error('Apertura cíclica requiere ticket');
@@ -1434,6 +1451,7 @@ function recuperarAtalayas2Prueba92_(ss,d,actor){
     const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo'),fila=sh?filaSesion92_(sh,sede,false):0;
     if(!fila)return fail('SIN_SESION');
     const m=leerSesion92_(sh,fila), remoto=m[0];
+    exigirSesionSinCierre311_(ss,sede,m);
     if(!baseOK(remoto)||m[1])return fail('CARRILES_O_LIKE_DISTINTOS');
     if(!objetivos.every(o=>{const a=item(local,o.codigo),b=item(remoto,o.codigo);return convertirLinkFoto_(a.foto1||'')===convertirLinkFoto_(b.foto1||'')&&convertirLinkFoto_(a.foto2||'')===convertirLinkFoto_(b.foto2||'');}))return fail('FOTOS_DISTINTAS');
     if(!item(remoto,'101092').foto1||!item(remoto,'101092').foto2)return fail('FOTOS_NO_CONFIRMADAS');
@@ -1506,6 +1524,7 @@ function aplicarDisparoEnVivo_(ss,p) {
     const sh=obtenerHojaSesionVivo_(ss),suc=String(p.sucursal).trim().toUpperCase(),fila=filaSesion92_(sh,suc,false),lane=carril92_(p.auditor),m=leerSesion92_(sh,fila);
     if(!fila||(!m[0]&&!m[1]))throw Error('No hay sesión de esta sede');
     verificarIdentidadEvento92_(m,p.auditoriaId92);
+    exigirSesionSinCierre311_(ss,suc,m);
     m.filter(Boolean).forEach(s=>{verificarMovimientoCiclico92_(s,p);exigirInventarioOperativo92_(s);});
     if(p.tipo==='CRUCE'){
       verificarMismoPLUCruce92_(p.codigo||p.codigoFaltante,p.cruceInfo?.pluSobrante||p.cruceInfo?.codigoSobrante);
@@ -1661,6 +1680,7 @@ function configurarDias92_(ss,d){
  try{const sh=ss.getSheetByName('Sesion_Pistoleo_Vivo');if(!sh)throw Error('No hay sesión');
  const fila=filaSesion92_(sh,suc,false),m=leerSesion92_(sh,fila);if(!fila||!m.some(Boolean))throw Error('No hay sesión');
  verificarIdentidadEvento92_(m,d.auditoriaId92);
+ exigirSesionSinCierre311_(ss,suc,m);
  for(const mitad of m){if(!mitad)continue;const anterior=diasSesion92_(mitad);for(const i of mitad.items){if(Number(i.cantFisica)>0&&Number(i.dias)>=Math.min(anterior,dias))i.fotoRequerida=true;}mitad.minDias=dias;}
  escribirSesion92_(sh,fila,suc,...m);return {ok:true,minDias:dias};
  }finally{lock.releaseLock();}
@@ -1676,6 +1696,7 @@ function completarFotoVivo92_(ss,d){
   const fila=filaSesion92_(sh,sede,false);if(!fila)throw Error('No hay sesión');
   const m=leerSesion92_(sh,fila);
   verificarIdentidadEvento92_(m,d.auditoriaId92);
+  exigirSesionSinCierre311_(ss,sede,m);
   const sesion=unificarDosMitades_(...m);
   const it=sesion?.items.find(i=>String(i.codigo)===codigo);
   if(!it||Number(it.cantFisica)<=0||!loteFotoElegible92_(it,sesion))throw Error('Producto no contado o no elegible');

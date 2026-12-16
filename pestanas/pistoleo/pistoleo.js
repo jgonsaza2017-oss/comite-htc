@@ -1648,7 +1648,7 @@ function firmaConteoCierre92_(s) {
   const norm=x=>String(x??'').trim().toUpperCase();
   const seriales=a=>(a||[]).map(norm).sort();
   const orden=a=>a.map(x=>JSON.stringify(x)).sort();
-  return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
+  return JSON.stringify([orden((s.items||[]).map(i=>[norm(i.codigo),Number(i.cantTeorica||0),Number(i.cantFisica||0),seriales(i.serialesTeoricos),seriales(i.serialesEscaneados),seriales(i.conciliacion92?.serialesFinales),Number(i.conciliacion92?.cantidadFinal||0)])),orden((s.sobrantes||[]).map(i=>[norm(i.codigo),norm(i.serial),Number(i.sobrante||0)]))]);
 }
 
 function liberarVistaCerrada92_(suc,respaldo){
@@ -1693,7 +1693,7 @@ async function cerrarYEnviarAuditoriaTienda() {
     const dPre = await (await apiFetch(API_URL + "?sucursal="+encodeURIComponent(suc))).json();
     if (!dPre.ok || (!dPre.sesionVivo&&!respaldo.auditoriaId92) || (dPre.sesionVivo&&normSuc(dPre.sesionVivo.sucursal)!==suc)) throw Error("Sesión remota no confirmada");
     // If already released, only the server's exact archived receipt can confirm a retry.
-    if(dPre.sesionVivo&&String(dPre.sesionVivo.auditoriaId92||'')===String(respaldo.auditoriaId92||'')&&firmaConteoCierre92_(respaldo)!==firmaConteoCierre92_(dPre.sesionVivo))throw Error('Conteo local y remoto no coinciden; conciliar antes del cierre');
+    if(dPre.sesionVivo&&String(dPre.sesionVivo.auditoriaId92||'')===String(respaldo.auditoriaId92||'')&&firmaConteoCierre92_(respaldo)!==firmaConteoCierre92_(dPre.sesionVivo))throw Error('Conteo o conciliación local y remota no coinciden; conciliar antes del cierre');
     if(HTC.GoogleAuth.usuario()?.sub!==identidad||obtenerAuditorActivoPistoleo()!==carril||JSON.stringify(sesionPistoleo)!==JSON.stringify(respaldo))throw Error('El inventario cambió durante la verificación');
   } catch(e) { msg.innerText="⚠️ Cierre detenido: "+e.message; btn.disabled=false; return; }
 
