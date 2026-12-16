@@ -76,10 +76,15 @@ HTC.Auth = (() => {
     const selReg = document.getElementById('selectTiendaRegionalInicio');
     if (!bloqueReg || !selReg) return;
 
+    const operativas=sedesAutorizadas92('REGIONAL');
+    const btn=document.getElementById('btnIngresarRegional314');
     selReg.innerHTML = '<option value="">-- Elige sede regional --</option>' +
-      sedesAutorizadas92('REGIONAL',false).map(t => `<option value="${t}">${t}</option>`).join('');
+      sedesAutorizadas92('REGIONAL',false).map(t => `<option value="${t}"${operativas.includes(t)?'':' disabled'}>${t}</option>`).join('');
+    selReg.disabled=!operativas.length;
+    const actualizar=()=>{if(btn){btn.disabled=!operativas.includes(selReg.value)||!sedesAutorizadas92('REGIONAL').includes(selReg.value);btn.textContent=operativas.length?'Ingresar a Regional':'Regional pendiente de habilitación';}};
+    selReg.onchange=actualizar;actualizar();
     bloqueReg.classList.remove('d-none');
-    selReg.focus();
+    if(!selReg.disabled)selReg.focus();
   }
 
   async function ingresarAmbienteBogota() {
@@ -98,7 +103,7 @@ HTC.Auth = (() => {
     const selReg = document.getElementById('selectTiendaRegionalInicio');
     const tiendaRegional = (selReg ? selReg.value : '').trim().toUpperCase();
     if (!tiendaRegional || !sedesAutorizadas92('REGIONAL').includes(tiendaRegional)) {
-      alert('Selecciona una de las 14 tiendas regionales para continuar.');
+      alert(sedesAutorizadas92('REGIONAL').length?'Selecciona una sede regional autorizada.':'Regional aún no está habilitado para tu cuenta.');
       if (selReg) selReg.focus();
       return;
     }
