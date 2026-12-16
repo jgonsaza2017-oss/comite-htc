@@ -390,6 +390,9 @@ function consolidarSesionesInventarioTotal(base, entrante, precioRemoto=false) {
     if (Number(it.costoUnit || 0) > 0 && !act.costoUnit) act.costoUnit = Number(it.costoUnit);
     // Una base reimportada nunca cambia la valoración existente. La nube confirmada prevalece.
     if (precioRemoto && it.__precioRemoto92) {
+      // La marca confirmada por el servidor prevalece, incluso al reabrir.
+      if(it.conciliacion92)act.conciliacion92=JSON.parse(JSON.stringify(it.conciliacion92));
+      else delete act.conciliacion92;
       for(const k of ['precioVenta','precioLike','ivaMaestro','versionPrecio','fuentePrecio']) { if(Object.prototype.hasOwnProperty.call(it,k)) act[k]=it[k]; else delete act[k]; }
     }
     if (!act.foto1 && f1) act.foto1 = f1;
@@ -689,7 +692,7 @@ function enviarDisparoEnVivo(payload) {
 function fusionarProgresoEnVivo(remoto) {
   if(reinicioEnCurso92)return;
   if (!sesionPistoleo || !remoto || normSuc(remoto.sucursal) !== normSuc(sesionPistoleo.sucursal) || !HTC.Auth.sedesPerfilEjecucion92().includes(normSuc(remoto.sucursal))) return;
-  const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.fisicoPorAuditor, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado, i.precioVenta, i.versionPrecio, i.ivaMaestro, i.fuentePrecio, i.precioLike]), sobrantes: s.sobrantes, cruces: s.cruces });
+  const firma = (s) => JSON.stringify({ items: s.items.map(i => [i.codigo, i.cantTeorica, i.cantFisica, i.fisicoPorAuditor, i.serialesEscaneados, i.serialesBaja, i.foto1, i.foto2, i.estado, i.precioVenta, i.versionPrecio, i.ivaMaestro, i.fuentePrecio, i.precioLike, i.conciliacion92]), sobrantes: s.sobrantes, cruces: s.cruces });
   const antes = firma(sesionPistoleo);
   const idAntes=sesionPistoleo.auditoriaId92;
   const diasAntes=MIN_DIAS_COMITE;
@@ -877,7 +880,7 @@ function procesarDisparoPistola(valorRaw, modoIngreso = 'PISTOLA') {
     } else {
       registrarSobrante(lecturaNorm, 'Producto no registrado en teórico LIKE', lecturaNorm, 0);
       alerta.className = 'alert alert-info small fw-bold mb-0 py-2 rounded-3';
-      alerta.innerHTML = `➕ <strong>SOBRANTE NUEVO:</strong> <code>${lecturaNorm}</code> no figura en LIKE. Usa <strong>🔄 Cruzar</strong> si aplica.`;
+      alerta.innerHTML = `➕ <strong>SOBRANTE NUEVO:</strong> <code>${lecturaNorm}</code> no figura en LIKE. Conserva la diferencia de este PLU.`;
       guardarSesionPistoleoLocal();
       actualizarKPIsPistoleo();
     }
@@ -1294,18 +1297,31 @@ function limpiarMarcaConteo309_(item, serial){
 }
 async function gestionarFaltante309_(codigo,serial,delta){
   if(!sesionPistoleo||reinicioEnCurso92)return;
-  const item=sesionPistoleo.items.find(x=>normalizarClavePistoleo(x.codigo)===normalizarClavePistoleo(codigo));
+  const origen=sesionPistoleo, sucursal=normSuc(origen.sucursal), auditoriaId92=origen.auditoriaId92||'';
+  const sub=HTC.GoogleAuth.usuario()?.sub, auditor=obtenerAuditorActivoPistoleo();
+  if(!sub||!HTC.GoogleAuth.approved()||!HTC.Auth.sedesPerfilEjecucion92().includes(sucursal))return;
+  const cod=normalizarClavePistoleo(codigo);
+  const item=origen.items.find(x=>normalizarClavePistoleo(x.codigo)===cod);
   if(!item||!cumpleFiltroModoPistoleo(item))return;
-  if(!cambiarMarcaFaltante309_(item,serial,delta))return;
-  const origen=sesionPistoleo;
-  const guardado=await guardarSesionPistoleoLocal();
-  if(sesionPistoleo!==origen||!origen.items.includes(item))return;
-  actualizarKPIsPistoleo();
-  const panel=document.getElementById('detalle-faltante-seriales-'+normalizarClavePistoleo(codigo));
-  if(panel){panel.innerHTML=renderizarChipsSerialesPLU(item);panel.classList.remove('d-none');}
-  const q=document.getElementById('inputBuscarPistoleado')?.value;
-  if(q)buscarProductoPistoleado(q);
-  if(!guardado)alert('Clasificación sin respaldo local confirmado. No cierre la auditoría.');
+  // Validar sobre una copia: el color definitivo se muestra al confirmar el servidor.
+  if(!cambiarMarcaFaltante309_(JSON.parse(JSON.stringify(item)),serial,delta))return;
+  const clave=JSON.stringify([sub,auditor,sucursal,auditoriaId92,cod]);
+  const enCurso=gestionarFaltante309_.enCurso||(gestionarFaltante309_.enCurso=new Set());
+  if(enCurso.has(clave))return;
+  enCurso.add(clave);
+  const vigente=()=>HTC.GoogleAuth.approved()&&HTC.GoogleAuth.usuario()?.sub===sub&&obtenerAuditorActivoPistoleo()===auditor&&sesionPistoleo===origen;
+  try{
+    if(!await guardarSesionPistoleoLocal())throw Error('Respaldo local no confirmado');
+    const pendientes=await HTC.Storage.pendientes();
+    if(!vigente())return;
+    if(pendientes.some(x=>x.body.tipo==='MARCA_FALTANTE309'&&normSuc(x.body.sucursal)===sucursal&&String(x.body.auditoriaId92||'')===auditoriaId92&&normalizarClavePistoleo(x.body.codigo)===cod))return alert('Ya hay una decisión pendiente de sincronización para este PLU.');
+    const eventId=HTC.Storage.id();
+    await HTC.Storage.encolar({accion:'sync_disparo_vivo',tipo:'MARCA_FALTANTE309',sucursal,auditoriaId92,auditor,codigo:item.codigo,serial:normalizarClavePistoleo(serial),delta,fisicoEsperado:Number(item.cantFisica),teoricoEsperado:Number(item.cantTeorica),eventId});
+    await HTC.Storage.procesarCola();
+    if(HTC.GoogleAuth.usuario()?.sub!==sub||obtenerAuditorActivoPistoleo()!==auditor)return;
+    if((await HTC.Storage.pendientes()).some(x=>x.body.eventId===eventId))alert('Decisión guardada en la cola. El color cambiará cuando la nube confirme.');
+  }catch(e){HTC.Storage.fail(e);alert('No se confirmó la decisión: '+e.message);}
+  finally{enCurso.delete(clave);}
 }
 function botonMarca309_(item,serial,delta,label){
   const enc=x=>encodeURIComponent(String(x)).replace(/'/g,'%27');
@@ -1490,7 +1506,7 @@ function mostrarSublistaPistoleo(tipo) {
         <div><span class="badge text-white" style="background:#7F50FF;">${s.codigo}</span> <strong class="ms-1">${s.descripcion}</strong>${s.serial ? `<div class="text-muted font-monospace" style="font-size:0.7rem;">Serial: ${s.serial}</div>` : ''}</div>
         <div class="d-flex align-items-center gap-1 flex-shrink-0">
           <span class="badge bg-info text-dark">+${s.sobrante}</span>
-          ${sesionPistoleo.alcance92?.tipo==='CICLICO'?'<small class="text-muted">Cruce no disponible en cíclico</small>':`<button type="button" class="btn btn-warning text-dark btn-sm py-0 px-2 fw-bold" style="font-size:0.68rem;" onclick="abrirCruceSobrante(${idx})">🔄 Cruzar</button>`}
+          ${sesionPistoleo.alcance92?.tipo==='CICLICO'?'<small class="text-muted">Cruce no disponible en cíclico</small>':!sesionPistoleo.items.some(it=>normalizarClavePistoleo(it.codigo)===normalizarClavePistoleo(s.codigo)&&cumpleFiltroModoPistoleo(it)&&it.cantTeorica>it.cantFisica)?'<small class="text-muted">Diferencia independiente</small>':`<button type="button" class="btn btn-warning text-dark btn-sm py-0 px-2 fw-bold" style="font-size:0.68rem;" onclick="abrirCruceSobrante(${idx})">🔄 Cruzar</button>`}
           <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size:0.68rem;" onclick="eliminarSobranteIdx(${idx})">✕</button>
         </div>
       </div>`).join('');
@@ -1543,8 +1559,8 @@ function eliminarSobranteIdx(idx) {
 function abrirCruceSobrante(idxSob) {
   if(sesionPistoleo?.alcance92?.tipo==='CICLICO')return alert('Cruces cíclicos aún no habilitados; conserva la diferencia para revisión.');
   const sob = sesionPistoleo?.sobrantes[idxSob];
-  const faltantes = sesionPistoleo?.items.filter(it => cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica) || [];
-  if (!sob || !faltantes.length) return alert('No hay faltantes pendientes para cruzar.');
+  const faltantes = sesionPistoleo?.items.filter(it => sob && normalizarClavePistoleo(it.codigo)===normalizarClavePistoleo(sob.codigo) && cumpleFiltroModoPistoleo(it) && it.cantTeorica > it.cantFisica) || [];
+  if (!sob || !faltantes.length) return alert('No se permite compensar diferencias de PLU distintos.');
   document.getElementById('contenedorSublistaPistoleo').innerHTML = `
     <div class="p-2 bg-warning-subtle border border-warning rounded-3 mb-2">
       <div class="d-flex justify-content-between align-items-center mb-1">
@@ -1561,6 +1577,7 @@ async function ejecutarCruceInventario(idxSob, codigoFaltante) {
   const sob = sesionPistoleo?.sobrantes[idxSob], itemFalt = sesionPistoleo?.items.find(x => x.codigo === codigoFaltante);
   if (!sob || !itemFalt || itemFalt.cantFisica >= itemFalt.cantTeorica) return;
   if(sesionPistoleo.alcance92?.tipo==='CICLICO')return; // Cruces pendientes de validación específica.
+  if(normalizarClavePistoleo(sob.codigo)!==normalizarClavePistoleo(itemFalt.codigo))return alert('No se permite compensar diferencias de PLU distintos.');
   itemFalt.cantFisica += 1;
   itemFalt.observacion = `${itemFalt.observacion || ''} | Cruce vs sobrante ${sob.codigo}`.trim();
   const cruceObj = {

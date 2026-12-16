@@ -285,6 +285,7 @@ function guardarCrucesTienda_(ss, data, verificarAuditoria=false) {
       const sesiones=verificarEventoSede92_(ss,data);
       verificarBitacoraCruceCiclico92_(sesiones,data.cruces);
     }
+    for(const c of data.cruces||[])verificarMismoPLUCruce92_(c.pluFaltante,c.pluSobrante);
     let sh = ss.getSheetByName('CRUCES_INVENTARIO');
     if (!sh) {
       sh = ss.insertSheet('CRUCES_INVENTARIO');
@@ -1096,6 +1097,10 @@ function verificarBitacoraCruceCiclico92_(sesiones,cruces){
   if(!sesiones.some(s=>s&&alcanceSesion92_(s).tipo==='CICLICO'))return;
   if(!Array.isArray(cruces)||cruces.length)throw Error('Cruces cíclicos aún no habilitados');
 }
+function verificarMismoPLUCruce92_(faltante,sobrante){
+  const norm=x=>String(x??'').trim().toUpperCase();
+  if(!norm(faltante)||norm(faltante)!==norm(sobrante))throw Error('No se permite compensar diferencias de PLU distintos');
+}
 function verificarMovimientoCiclico92_(s,p){
   const a=alcanceSesion92_(s);
   if(a.tipo!=='CICLICO')return;
@@ -1502,6 +1507,10 @@ function aplicarDisparoEnVivo_(ss,p) {
     if(!fila||(!m[0]&&!m[1]))throw Error('No hay sesión de esta sede');
     verificarIdentidadEvento92_(m,p.auditoriaId92);
     m.filter(Boolean).forEach(s=>{verificarMovimientoCiclico92_(s,p);exigirInventarioOperativo92_(s);});
+    if(p.tipo==='CRUCE'){
+      verificarMismoPLUCruce92_(p.codigo||p.codigoFaltante,p.cruceInfo?.pluSobrante||p.cruceInfo?.codigoSobrante);
+      verificarMismoPLUCruce92_(p.codigo||p.codigoFaltante,p.cruceInfo?.pluFaltante||p.cruceInfo?.codigoFaltante);
+    }
     if(!m[lane]) {const otro=m[1-lane];m[lane]=JSON.parse(JSON.stringify(otro));m[lane].auditor='AUDITOR '+(lane+1);m[lane].eventos92=[];m[lane].sobrantes=[];m[lane].cruces=[];m[lane].items.forEach(i=>{i.cantFisica=0;i.serialesEscaneados=[];i.foto1='';i.foto2='';});}
     const obj=m[lane],otro=m[1-lane];obj.eventos92=obj.eventos92||[];
     const rec=obj.reconciliacionPrueba92?.eventos.find(e=>e.body.eventId===p.eventId);
